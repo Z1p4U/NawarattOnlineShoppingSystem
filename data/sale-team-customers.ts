@@ -1623,6 +1623,7 @@ const salespersonAliases: Record<string, string> = {
   hlks: "Htin Lin Kyaw Swar",
   hlk: "Htin Lin Kyaw Swar",
   ztk: "Zaw Tun Kyaw",
+  kl: "Zin Mg Mg Lin",
   admin: "Admin",
 };
 

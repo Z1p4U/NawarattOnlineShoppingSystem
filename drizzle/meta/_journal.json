@@ -295,6 +295,27 @@
       "when": 1795160942584,
       "tag": "0041_mature_puff_adder",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1795504366100,
+      "tag": "0042_late_mephisto",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1795857069487,
+      "tag": "0043_pretty_shinobi_shaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1795859150387,
+      "tag": "0044_unusual_wild_pack",
+      "breakpoints": true
     }
   ]
 }

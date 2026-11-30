@@ -6,6 +6,8 @@ export type PoolRow = {
   productKey: string;
   productName: string;
   payloadJson: string;
+  sourceSheet: string;
+  eligibleLevelsJson: string;
 };
 
 export type GeneratedOption = { id: string; label: string };
@@ -46,6 +48,22 @@ function sample<T>(items: T[], count: number) {
 
 function parsePayload<T>(row: PoolRow) {
   return JSON.parse(row.payloadJson) as T;
+}
+
+function priceEligibility(row: PoolRow) {
+  let levels: unknown = [];
+  try { levels = JSON.parse(row.eligibleLevelsJson || "[]"); } catch { levels = []; }
+  if (!Array.isArray(levels) || levels.length === 0) {
+    try { levels = (JSON.parse(row.payloadJson) as { eligibleLevels?: unknown }).eligibleLevels || []; } catch { levels = []; }
+  }
+  return [...new Set((Array.isArray(levels) ? levels : []).filter((item): item is ExamLevel => item === "junior" || item === "senior"))];
+}
+
+export function isPriceEligibleForLevel(row: PoolRow, level: ExamLevel) {
+  const levels = priceEligibility(row);
+  // Legacy rows uploaded before level-aware pools remain usable until Admin
+  // replaces the workbook. New uploads always contain explicit eligibility.
+  return levels.length === 0 || levels.includes(level);
 }
 
 function priceStep(value: number) {
@@ -98,7 +116,7 @@ function buildPriceQuestion(row: PoolRow): GeneratedQuestion {
 }
 
 function buildSupplierQuestion(row: PoolRow, allSuppliers: string[]): GeneratedQuestion {
-  const payload = parsePayload<{ code: string; supplier: string; purchaseDate: string }>(row);
+  const payload = parsePayload<{ code: string; supplier: string; purchaseDate: string; reportFrom?: string; reportTo?: string; basis?: string }>(row);
   const correctSupplier = String(payload.supplier || "").trim();
   const candidates = allSuppliers
     .filter((item) => item !== correctSupplier)
@@ -108,8 +126,10 @@ function buildSupplierQuestion(row: PoolRow, allSuppliers: string[]): GeneratedQ
   const options = labels.map((label, index) => ({ id: `supplier_${index}_${crypto.randomUUID().slice(0, 6)}`, label }));
   return {
     id: crypto.randomUUID(), section: "supplier", productKey: row.productKey, productName: row.productName,
-    prompt: "Which supplier was used for the latest purchase of this product?",
-    detail: payload.code || "Supplier Knowledge",
+    prompt: payload.basis === "highest_purchase_amount"
+      ? "Which supplier had the highest purchase amount for this product during the report period?"
+      : "Which supplier was used for the latest purchase of this product?",
+    detail: [payload.code, payload.reportFrom && payload.reportTo ? `${payload.reportFrom} to ${payload.reportTo}` : ""].filter(Boolean).join(" · ") || "Supplier Knowledge",
     options, correct: options.filter((option) => option.label === correctSupplier).map((option) => option.id),
   };
 }
@@ -135,7 +155,8 @@ function buildInventoryQuestion(row: PoolRow): GeneratedQuestion {
 }
 
 export async function generateAttemptQuestions(level: ExamLevel, pools: Record<ExamSection, PoolRow[]>) {
-  const priceRows = sample(pools.price, level === "senior" ? 50 : 10);
+  const pricePool = pools.price.filter((row) => isPriceEligibleForLevel(row, level));
+  const priceRows = sample(pricePool, level === "senior" ? 50 : 10);
   const supplierRows = sample(pools.supplier, 25);
   const inventoryRows = sample(pools.inventory, 30);
   const suppliers = [...new Set(pools.supplier.map((row) => parsePayload<{ supplier: string }>(row).supplier).filter(Boolean))];

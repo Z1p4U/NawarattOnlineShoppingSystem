@@ -5,7 +5,7 @@ import { getAppUser } from "../../../lib/app-user";
 import { recordAuditLog } from "../../../lib/audit-log";
 import { getOperationalPeriod } from "../../../lib/operational-period";
 import { getCustomerDirectory } from "../../../lib/customer-directory";
-import { getListedSaleTeamAssignment } from "../../../data/sale-team-customers";
+import { canonicalSalesperson } from "../../../data/sale-team-customers";
 
 const PLAN_STATUSES = ["planned", "started", "in_progress", "completed", "partially_completed", "cancelled"];
 const STOP_STATUSES = ["pending", "arrived", "order_received", "no_order", "customer_unavailable", "shop_closed", "payment_collected", "follow_up", "skipped", "not_visited", "completed"];
@@ -47,7 +47,7 @@ function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) 
 async function checkPlanAccess(user: NonNullable<Awaited<ReturnType<typeof getAppUser>>>, planId: number) {
   const [plan] = await getDb().select().from(salesRoutePlans).where(eq(salesRoutePlans.id, planId)).limit(1);
   if (!plan) return null;
-  return user.role === "admin" || plan.salesperson === user.displayName ? plan : null;
+  return plan;
 }
 
 export async function GET() {
@@ -57,7 +57,7 @@ export async function GET() {
   try {
     const { officialStartDate } = await getOperationalPeriod();
     const allPlans = await getDb().select().from(salesRoutePlans).where(gte(salesRoutePlans.createdAt, officialStartDate)).orderBy(desc(salesRoutePlans.planDate), desc(salesRoutePlans.id)).limit(500);
-    const plans = allPlans.filter((plan) => user.role === "admin" || plan.salesperson === user.displayName);
+    const plans = allPlans;
     const planIds = plans.map((plan) => plan.id);
     const stops = planIds.length ? await getDb().select().from(salesRouteStops).where(inArray(salesRouteStops.routePlanId, planIds)).orderBy(asc(salesRouteStops.routePlanId), asc(salesRouteStops.sequence)) : [];
     const keys = [...new Set(stops.map((stop) => stop.customerKey))];
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       const planDate = clean(payload.planDate, 10);
       const routeName = clean(payload.routeName, 100);
       const township = clean(payload.township, 120);
-      const salesperson = user.role === "admin" ? clean(payload.salesperson, 100) : user.displayName;
+      const salesperson = canonicalSalesperson(user.role === "admin" ? clean(payload.salesperson, 100) : user.displayName);
       const plannedStartTime = clean(payload.plannedStartTime, 5);
       const remark = clean(payload.remark, 800);
       const isTemplate = Boolean(payload.isTemplate);
@@ -108,7 +108,8 @@ export async function POST(request: Request) {
         const customer = customerMap.get(key)!;
         return { routePlanId: plan.id, sequence: index + 1, customerKey: key, customerName: customer.name, township: customer.township, route: customer.route, salesperson };
       }));
-      const [assignedUser] = await getDb().select({ email: appUsers.email }).from(appUsers).where(eq(appUsers.displayName, salesperson)).limit(1);
+      const saleUsers = await getDb().select({ email: appUsers.email, displayName: appUsers.displayName }).from(appUsers).where(eq(appUsers.role, "sale"));
+      const assignedUser = saleUsers.find((item) => canonicalSalesperson(item.displayName) === salesperson);
       await getDb().insert(notifications).values({ recipientRole: "sale", recipientEmail: assignedUser?.email || "", title: "Sale Route Call အသစ်", message: `${planDate} • ${routeName} • ${customerKeys.length} Customers`, targetTab: "modules", sourceId: 0, actor: user.displayName });
       await recordAuditLog(user, { action: "sale_route_plan_created", entityType: "sales_route_plan", entityId: plan.id, summary: `${routeName} • ${customerKeys.length} Customers Route Plan ဖန်တီးခဲ့သည်` });
       return Response.json({ plan }, { status: 201 });
@@ -118,7 +119,7 @@ export async function POST(request: Request) {
       const sourceId = positive(payload.sourceId);
       const source = await checkPlanAccess(user, sourceId);
       const planDate = clean(payload.planDate, 10);
-      const salesperson = user.role === "admin" ? clean(payload.salesperson, 100) || source?.salesperson || "" : user.displayName;
+      const salesperson = canonicalSalesperson(user.role === "admin" ? clean(payload.salesperson, 100) || source?.salesperson || "" : user.displayName);
       if (!source || !validDate(planDate) || !salesperson) return Response.json({ error: "Copy လုပ်မည့် Route၊ Date နှင့် Salesman ကိုစစ်ပါ" }, { status: 400 });
       const sourceStops = await getDb().select().from(salesRouteStops).where(eq(salesRouteStops.routePlanId, source.id)).orderBy(asc(salesRouteStops.sequence));
       const [plan] = await getDb().insert(salesRoutePlans).values({
@@ -139,8 +140,7 @@ export async function POST(request: Request) {
       const longitude = Number(payload.longitude);
       if (!customerKey || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return Response.json({ error: "Customer Location ကိုစစ်ပါ" }, { status: 400 });
       const customer = (await getCustomerDirectory()).find((item) => item.customerKey === customerKey);
-      const assignment = customer ? getListedSaleTeamAssignment(customer.name, customer.township) : null;
-      if (!customer || (user.role !== "admin" && (assignment?.salesperson || customer.salesperson) !== user.displayName)) return Response.json({ error: "Customer Location ပြင်ခွင့်မရှိပါ" }, { status: 403 });
+      if (!customer) return Response.json({ error: "Customer Location ပြင်ခွင့်မရှိပါ" }, { status: 403 });
       const verified = user.role === "admin" && Boolean(payload.verified);
       const [location] = await getDb().insert(customerLocations).values({
         customerKey, latitude: String(latitude), longitude: String(longitude), landmark: clean(payload.landmark, 300), directionsNote: clean(payload.directionsNote, 800),

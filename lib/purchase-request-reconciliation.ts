@@ -11,7 +11,12 @@ import { normalizeCustomerKey } from "./customer-directory";
 import { getPurchaseOperationalPeriod } from "./purchase-operational-period";
 
 const ACTIVE_PURCHASE_STATUSES = ["pending", "ordered", "ordered_company", "ordered_mglz", "unavailable", "stock_out"];
-const RESOLVED_STATUS = "resolved_by_available_stock";
+const RESOLVED_BY_AVAILABLE_STOCK = "resolved_by_available_stock";
+const RESOLVED_BY_SIMILAR_PRODUCT = "resolved_by_similar_product";
+
+function isResolvedStatus(status: string) {
+  return status === RESOLVED_BY_AVAILABLE_STOCK || status === RESOLVED_BY_SIMILAR_PRODUCT;
+}
 
 type PurchaseSourceType = "sale_order" | "customer_request";
 
@@ -126,7 +131,7 @@ export async function fulfillActivePurchaseRequestsForBatch({
 }) {
   const db = getDb();
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (!order) return { requestCount: 0, quantity: 0, itemCount: 0 };
+  if (!order) return { requestCount: 0, quantity: 0, itemCount: 0, similarRequestCount: 0, similarQuantity: 0, stockRequestCount: 0, stockQuantity: 0 };
 
   const items = await db.select().from(saleOrderItems)
     .where(and(eq(saleOrderItems.orderId, orderId), eq(saleOrderItems.batchSequence, batchSequence)))
@@ -147,25 +152,28 @@ export async function fulfillActivePurchaseRequestsForBatch({
     );
   }
   const candidates = await activeRequestsForCustomer(order.customerKey);
-  if (!items.length || !candidates.length) return { requestCount: 0, quantity: 0, itemCount: 0 };
+  if (!items.length || !candidates.length) return { requestCount: 0, quantity: 0, itemCount: 0, similarRequestCount: 0, similarQuantity: 0, stockRequestCount: 0, stockQuantity: 0 };
 
   const now = new Date().toISOString();
   const statements: any[] = [];
   const affectedRequests = new Set<string>();
   const affectedItems = new Set<number>();
+  const similarRequests = new Set<string>();
+  const stockRequests = new Set<string>();
   let fulfilledQuantity = 0;
+  let similarQuantity = 0;
+  let stockQuantity = 0;
 
   for (const item of items) {
-    const hasConfirmedSubstitute = item.substitutionStatus === "confirmed" && Boolean(item.substituteProductCode);
-    const actualCode = normalizeProductCode(hasConfirmedSubstitute
-      ? item.substituteProductCode
-      : item.matchedProductCode || item.originalProductCode);
-    const actualName = hasConfirmedSubstitute
-      ? item.substituteProductName
-      : item.matchedProductName || item.originalDescription;
+    const hasConfirmedSubstitute = item.substitutionStatus === "confirmed" && Boolean(item.substituteProductCode || item.substituteProductName);
+    // A confirmed Similar Product satisfies the customer's original request. Match
+    // against the original product, while recording a distinct resolution status.
+    const actualCode = normalizeProductCode(item.matchedProductCode || item.originalProductCode);
+    const actualName = item.matchedProductName || item.originalDescription;
     const checkedQuantity = hasConfirmedSubstitute
       ? Math.max(0, item.substituteQuantity)
       : Math.max(0, item.checkedQuantity);
+    const resolvedStatus = hasConfirmedSubstitute ? RESOLVED_BY_SIMILAR_PRODUCT : RESOLVED_BY_AVAILABLE_STOCK;
     let availableQuantity = Math.max(0, checkedQuantity - (allocatedQuantityByItem.get(item.id) || 0));
     if ((!actualCode && !normalizeProductName(actualName)) || availableQuantity <= 0) continue;
 
@@ -176,7 +184,7 @@ export async function fulfillActivePurchaseRequestsForBatch({
       const previousStatus = request.status;
       request.quantity -= allocationQuantity;
       availableQuantity -= allocationQuantity;
-      const nextStatus = request.quantity === 0 ? RESOLVED_STATUS : request.status;
+      const nextStatus = request.quantity === 0 ? resolvedStatus : request.status;
       request.status = nextStatus;
 
       statements.push(request.sourceType === "customer_request"
@@ -209,11 +217,26 @@ export async function fulfillActivePurchaseRequestsForBatch({
       fulfilledQuantity += allocationQuantity;
       affectedRequests.add(`${request.sourceType}:${request.id}`);
       affectedItems.add(item.id);
+      if (hasConfirmedSubstitute) {
+        similarQuantity += allocationQuantity;
+        similarRequests.add(`${request.sourceType}:${request.id}`);
+      } else {
+        stockQuantity += allocationQuantity;
+        stockRequests.add(`${request.sourceType}:${request.id}`);
+      }
     }
   }
 
   if (statements.length) await db.batch(statements as [any, ...any[]]);
-  return { requestCount: affectedRequests.size, quantity: fulfilledQuantity, itemCount: affectedItems.size };
+  return {
+    requestCount: affectedRequests.size,
+    quantity: fulfilledQuantity,
+    itemCount: affectedItems.size,
+    similarRequestCount: similarRequests.size,
+    similarQuantity,
+    stockRequestCount: stockRequests.size,
+    stockQuantity,
+  };
 }
 
 export async function restoreActivePurchaseRequestAllocations({
@@ -258,7 +281,7 @@ export async function restoreActivePurchaseRequestAllocations({
       if (!request) continue;
       statements.push(db.update(customerPurchaseRequests).set({
         quantity: request.quantity + group.quantity,
-        status: request.status === RESOLVED_STATUS ? group.previousStatus : request.status,
+        status: isResolvedStatus(request.status) ? group.previousStatus : request.status,
         updatedBy: actor,
         updatedAt: now,
       }).where(eq(customerPurchaseRequests.id, request.id)));
@@ -267,7 +290,7 @@ export async function restoreActivePurchaseRequestAllocations({
       if (!request) continue;
       statements.push(db.update(purchaseRequests).set({
         quantity: request.quantity + group.quantity,
-        status: request.status === RESOLVED_STATUS ? group.previousStatus : request.status,
+        status: isResolvedStatus(request.status) ? group.previousStatus : request.status,
         updatedBy: actor,
         updatedAt: now,
       }).where(eq(purchaseRequests.id, request.id)));
@@ -289,16 +312,23 @@ export async function resyncPurchaseRequestAllocationsForOrder({ orderId, actor 
   await restoreActivePurchaseRequestAllocations({ orderId, actor });
   const db = getDb();
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-  if (!order) return { requestCount: 0, quantity: 0, itemCount: 0 };
+  if (!order) return { requestCount: 0, quantity: 0, itemCount: 0, similarRequestCount: 0, similarQuantity: 0, stockRequestCount: 0, stockQuantity: 0 };
   const finishedBatches = finishedBatchSequences(order.warehouseBatches);
-  const total = { requestCount: 0, quantity: 0, itemCount: 0 };
+  const total = { requestCount: 0, quantity: 0, itemCount: 0, similarRequestCount: 0, similarQuantity: 0, stockRequestCount: 0, stockQuantity: 0 };
   for (const batchSequence of finishedBatches) {
     const result = await fulfillActivePurchaseRequestsForBatch({ orderId, batchSequence, actor });
     total.requestCount += result.requestCount;
     total.quantity += result.quantity;
     total.itemCount += result.itemCount;
+    total.similarRequestCount += result.similarRequestCount;
+    total.similarQuantity += result.similarQuantity;
+    total.stockRequestCount += result.stockRequestCount;
+    total.stockQuantity += result.stockQuantity;
   }
   return total;
 }
 
-export { RESOLVED_STATUS as PURCHASE_REQUEST_RESOLVED_STATUS };
+export {
+  RESOLVED_BY_AVAILABLE_STOCK as PURCHASE_REQUEST_RESOLVED_STATUS,
+  RESOLVED_BY_SIMILAR_PRODUCT as PURCHASE_REQUEST_RESOLVED_BY_SIMILAR_PRODUCT_STATUS,
+};

@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  Award, BarChart3, CheckCircle2, ChevronLeft, ChevronRight, CircleX, Clock3, Crown,
+  AlertTriangle, Award, BarChart3, CheckCircle2, ChevronLeft, ChevronRight, CircleX, Clock3, Crown,
   FileSpreadsheet, Flame, GraduationCap, History, Medal, Play, RefreshCw, ShieldCheck,
-  Sparkles, Timer, Trophy, Upload, X,
+  Sparkles, Timer, Trophy, UnlockKeyhole, Upload, X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -12,7 +12,7 @@ type ExamLevel = "senior" | "junior";
 type ExamSection = "price" | "supplier" | "inventory";
 type Cycle = {
   id: string; cycleKey: string; title: string; status: string; opensAt: string; closesAt: string;
-  priceCount: number; supplierCount: number; inventoryCount: number;
+  priceCount: number; priceJuniorCount: number; priceSeniorCount: number; supplierCount: number; inventoryCount: number;
   priceFileName?: string; supplierFileName?: string; inventoryFileName?: string;
 };
 type Result = {
@@ -26,9 +26,11 @@ type Question = {
   options: Array<{ id: string; label: string }>; correct?: string[];
 };
 type AttemptData = Result & { deadlineAt: string };
+type EmergencyUnlock = { id: string; reason: string; adminName: string; sections: ExamSection[]; expiresAt: string };
 type DashboardData = {
   serverTime: string; cycle: Cycle | null; records: Result[]; activeAttempt: Result | null; officialCompleted: boolean;
   leaderboards: { senior: Result[]; junior: Result[] }; adminResults: Result[];
+  examMaintenance: { expiresAt: string } | null; emergencyUnlock: EmergencyUnlock | null;
 };
 
 const sectionNames: Record<ExamSection, string> = { price: "Product Price Knowledge", supplier: "Supplier Knowledge", inventory: "Inventory Knowledge" };
@@ -58,18 +60,21 @@ async function workbookRows(file: File) {
 
 async function parsePriceFile(file: File) {
   const sheets = await workbookRows(file);
-  const output = new Map<string, { productKey: string; productName: string; payload: Record<string, unknown> }>();
+  type PriceImportRow = { productKey: string; productName: string; payload: Record<string, unknown>; sourceSheet: string; eligibleLevels: ExamLevel[] };
+  const output = new Map<string, PriceImportRow>();
   for (const sheet of sheets) {
+    const sourceSheet = String(sheet.name || "").trim();
+    const level: ExamLevel | null = normalize(sourceSheet) === "100" ? "junior" : normalize(sourceSheet) === "500" ? "senior" : null;
+    if (!level) continue;
     const headerIndex = sheet.rows.findIndex((row) => row.some((cell) => normalize(cell) === "code") && row.some((cell) => normalize(cell) === "description") && row.some((cell) => normalize(cell).includes("pur price")));
-    if (headerIndex < 0) continue;
-    const headers = sheet.rows[headerIndex].map(normalize);
-    const codeIndex = headers.findIndex((value) => value === "code");
-    const nameIndex = headers.findIndex((value) => value === "description");
-    const quantityIndex = headers.findIndex((value) => value === "qty");
-    const unitIndex = headers.findIndex((value) => value === "unit");
-    const purchaseIndex = headers.findIndex((value) => value.includes("pur price"));
-    const sellingIndex = headers.findIndex((value) => value.includes("sale price"));
-    for (const row of sheet.rows.slice(headerIndex + 1)) {
+    const headers = headerIndex >= 0 ? sheet.rows[headerIndex].map(normalize) : [];
+    const codeIndex = headerIndex >= 0 ? headers.findIndex((value) => value === "code") : 1;
+    const nameIndex = headerIndex >= 0 ? headers.findIndex((value) => value === "description") : 2;
+    const quantityIndex = headerIndex >= 0 ? headers.findIndex((value) => value === "qty") : -1;
+    const unitIndex = headerIndex >= 0 ? headers.findIndex((value) => value === "unit") : -1;
+    const purchaseIndex = headerIndex >= 0 ? headers.findIndex((value) => value.includes("pur price")) : 3;
+    const sellingIndex = headerIndex >= 0 ? headers.findIndex((value) => value.includes("sale price")) : 4;
+    for (const row of sheet.rows.slice(headerIndex >= 0 ? headerIndex + 1 : 0)) {
       const code = String(row[codeIndex] ?? "").trim();
       const productName = String(row[nameIndex] ?? "").replace(/\s+/g, " ").trim();
       const purchasePrice = money(row[purchaseIndex]);
@@ -78,35 +83,102 @@ async function parsePriceFile(file: File) {
       const quantity = String(row[quantityIndex] ?? "").trim();
       const unit = String(row[unitIndex] ?? "").trim();
       const productKey = `${normalize(code)}|${normalize(quantity)}|${normalize(unit)}`;
-      output.set(productKey, { productKey, productName, payload: { code, quantity, unit, purchasePrice, sellingPrice } });
+      const current = output.get(productKey);
+      const sourceSheets = new Set((current?.sourceSheet || "").split(",").map((value) => value.trim()).filter(Boolean));
+      const eligibleLevels = new Set<ExamLevel>(current?.eligibleLevels || []);
+      sourceSheets.add(sourceSheet);
+      eligibleLevels.add(level);
+      const preferred = !current || level === "senior";
+      const basePayload = preferred ? { code, quantity, unit, purchasePrice, sellingPrice } : current.payload;
+      const levels = [...eligibleLevels];
+      const sheetNames = [...sourceSheets];
+      output.set(productKey, {
+        productKey,
+        productName: preferred ? productName : current.productName,
+        sourceSheet: sheetNames.join(","),
+        eligibleLevels: levels,
+        payload: { ...basePayload, sourceSheets: sheetNames, eligibleLevels: levels },
+      });
     }
   }
   return [...output.values()];
 }
 
-async function parseSupplierFile(file: File) {
-  const sheets = await workbookRows(file);
-  const latest = new Map<string, { productKey: string; productName: string; payload: Record<string, unknown>; timestamp: number }>();
-  for (const sheet of sheets) {
-    let supplier = "";
-    let code = "";
-    let productName = "";
-    for (const row of sheet.rows) {
-      const first = String(row[0] ?? "").trim();
-      const supplierMatch = first.match(/^supplier\s*:\s*(.+)$/i);
-      if (supplierMatch) { supplier = supplierMatch[1].trim(); code = ""; productName = ""; continue; }
-      if (String(row[0] ?? "").trim() && String(row[2] ?? "").trim()) {
-        code = String(row[0]).trim();
-        productName = String(row[2]).replace(/\s+/g, " ").trim();
+async function parseSupplierFiles(files: File[]) {
+  type SupplierCandidate = {
+    productKey: string; productName: string; code: string; supplier: string; amount: number;
+    timestamp: number; purchaseDate: string; reportFrom: string; reportTo: string;
+    sourceFiles: Set<string>; sourceSheets: Set<string>;
+  };
+  const products = new Map<string, Map<string, SupplierCandidate>>();
+  for (const file of files) {
+    const sheets = await workbookRows(file);
+    for (const sheet of sheets) {
+      let supplier = "";
+      let reportFrom = "";
+      let reportTo = "";
+      for (const row of sheet.rows) {
+        const first = String(row[0] ?? "").trim();
+        if (normalize(first) === "from") {
+          reportFrom = String(row.slice(1).find((cell) => String(cell ?? "").trim()) ?? "").trim();
+          const toIndex = row.findIndex((cell) => normalize(cell) === "to");
+          if (toIndex >= 0) reportTo = String(row.slice(toIndex + 1).find((cell) => String(cell ?? "").trim()) ?? "").trim();
+        }
+        const supplierMatch = first.match(/^supplier\s*:\s*(.+)$/i);
+        if (supplierMatch) { supplier = supplierMatch[1].trim(); continue; }
+        const code = first;
+        const productName = String(row[2] ?? "").replace(/\s+/g, " ").trim();
+        const amount = money(row[10]);
+        if (!supplier || supplier === "-" || !code || !productName || amount <= 0 || /\btotal\b/i.test(code)) continue;
+        const productKey = `${normalize(code)}|${normalize(productName)}`;
+        const supplierKey = normalize(supplier);
+        const candidates = products.get(productKey) || new Map<string, SupplierCandidate>();
+        const existing = candidates.get(supplierKey);
+        const timestamp = parsePurchaseDate(row[7]);
+        const purchaseDate = String(row[7] ?? "").trim();
+        if (existing) {
+          existing.amount += amount;
+          existing.sourceFiles.add(file.name);
+          existing.sourceSheets.add(sheet.name);
+          if (timestamp >= existing.timestamp) { existing.timestamp = timestamp; existing.purchaseDate = purchaseDate; }
+        } else {
+          candidates.set(supplierKey, {
+            productKey, productName, code, supplier, amount, timestamp, purchaseDate, reportFrom, reportTo,
+            sourceFiles: new Set([file.name]), sourceSheets: new Set([sheet.name]),
+          });
+        }
+        products.set(productKey, candidates);
       }
-      const timestamp = parsePurchaseDate(row[7]);
-      if (!supplier || !code || !productName || !timestamp) continue;
-      const productKey = `${normalize(code)}|${normalize(productName)}`;
-      const current = latest.get(productKey);
-      if (!current || timestamp >= current.timestamp) latest.set(productKey, { productKey, productName, timestamp, payload: { code, supplier, purchaseDate: String(row[7] ?? "").trim() } });
     }
   }
-  return [...latest.values()].map((entry) => ({ productKey: entry.productKey, productName: entry.productName, payload: entry.payload }));
+
+  const output: Array<{ productKey: string; productName: string; payload: Record<string, unknown>; sourceSheet: string }> = [];
+  for (const candidates of products.values()) {
+    const entries = [...candidates.values()];
+    const hasDatedRows = entries.some((entry) => entry.timestamp > 0);
+    const ranked = [...entries].sort((left, right) => hasDatedRows
+      ? right.timestamp - left.timestamp || right.amount - left.amount || left.supplier.localeCompare(right.supplier)
+      : right.amount - left.amount || left.supplier.localeCompare(right.supplier));
+    const winner = ranked[0];
+    const runnerUp = ranked[1];
+    const isTie = Boolean(runnerUp && (hasDatedRows
+      ? runnerUp.timestamp === winner.timestamp && runnerUp.amount === winner.amount
+      : runnerUp.amount === winner.amount));
+    if (!winner || isTie) continue;
+    const sourceFiles = [...winner.sourceFiles];
+    output.push({
+      productKey: winner.productKey,
+      productName: winner.productName,
+      sourceSheet: sourceFiles.join(", "),
+      payload: {
+        code: winner.code, supplier: winner.supplier, purchaseDate: winner.purchaseDate,
+        reportFrom: winner.reportFrom, reportTo: winner.reportTo, purchaseAmount: winner.amount,
+        basis: hasDatedRows ? "latest_purchase" : "highest_purchase_amount",
+        sourceFiles, sourceSheets: [...winner.sourceSheets],
+      },
+    });
+  }
+  return output;
 }
 
 function inventoryStatus(value: unknown) {
@@ -171,7 +243,9 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
   const [result, setResult] = useState<Result | null>(null);
   const [resultQuestions, setResultQuestions] = useState<Question[]>([]);
   const [resultAnswers, setResultAnswers] = useState<Record<string, string[]>>({});
-  const [remaining, setRemaining] = useState(0);
+  // The timer is unknown until the server attempt has loaded. A numeric zero
+  // here used to trigger the auto-submit effect before the first timer tick.
+  const [remaining, setRemaining] = useState<number | null>(null);
   const [countdown, setCountdown] = useState(0);
   const [uploadMonth, setUploadMonth] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7));
   const submitLock = useRef(false);
@@ -221,24 +295,30 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
   useEffect(() => {
     // Reaching the server-controlled deadline submits the attempt exactly once.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (attempt && remaining === 0) void submitAttempt("timer");
+    if (attempt && remaining !== null && remaining <= 0) void submitAttempt("timer");
   }, [attempt, remaining, submitAttempt]);
 
-  useEffect(() => {
-    if (!attempt || attempt.attemptType !== "official") return;
-    const close = () => navigator.sendBeacon("/api/exams", new Blob([JSON.stringify({ action: "submit", attemptId: attempt.id, reason: "close" })], { type: "application/json" }));
-    window.addEventListener("pagehide", close);
-    return () => window.removeEventListener("pagehide", close);
-  }, [attempt]);
-
-  async function upload(section: ExamSection, file: File) {
+  async function upload(section: ExamSection, selectedFiles: File | File[]) {
     setBusy(`upload-${section}`);
     try {
-      const rows = section === "price" ? await parsePriceFile(file) : section === "supplier" ? await parseSupplierFile(file) : await parseInventoryFile(file);
+      const files = Array.isArray(selectedFiles) ? selectedFiles : [selectedFiles];
+      const file = files[0];
+      const fileNames = files.map((item) => item.name).join(" + ");
+      const rows = section === "price" ? await parsePriceFile(file) : section === "supplier" ? await parseSupplierFiles(files) : await parseInventoryFile(file);
       const minimum = section === "price" ? 50 : section === "supplier" ? 25 : 30;
-      if (rows.length < minimum) throw new Error(`${file.name}: only ${rows.length} valid products found; at least ${minimum} are required`);
-      await readResponse(await fetch("/api/exams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "upload", cycleKey: uploadMonth, section, fileName: file.name, rows }) }));
-      notify(`${sectionNames[section]}: ${rows.length} products uploaded`);
+      if (rows.length < minimum) throw new Error(`${fileNames}: only ${rows.length} valid products found; at least ${minimum} are required`);
+      let pricePools: { junior: number; senior: number } | null = null;
+      if (section === "price") {
+        const priceRows = rows as Awaited<ReturnType<typeof parsePriceFile>>;
+        pricePools = {
+          junior: priceRows.filter((row) => row.eligibleLevels.includes("junior")).length,
+          senior: priceRows.filter((row) => row.eligibleLevels.includes("senior")).length,
+        };
+        if (pricePools.junior < 10 || pricePools.senior < 50) throw new Error(`${file.name}: 100 Sheet requires at least 10 products and 500 Sheet requires at least 50 products`);
+      }
+      const response = await readResponse<{ emergencyCompleted?: boolean }>(await fetch("/api/exams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "upload", cycleKey: uploadMonth, section, fileName: fileNames, rows, unlockId: dashboard?.emergencyUnlock?.id }) }));
+      notify(pricePools ? `${sectionNames[section]}: Junior Pool ${pricePools.junior} · Senior Pool ${pricePools.senior}` : `${sectionNames[section]}: ${rows.length} products uploaded`);
+      if (response.emergencyCompleted) notify("All three files replaced. Emergency Unlock automatically locked.");
       await loadDashboard();
     } catch (error) { notify(error instanceof Error ? error.message : "Upload failed"); }
     finally { setBusy(""); }
@@ -254,9 +334,39 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
     finally { setBusy(""); }
   }
 
+  async function emergencyUnlock(password: string, reason: string, confirmation: string) {
+    if (!dashboard?.cycle) return;
+    setBusy("emergency-unlock");
+    try {
+      await readResponse(await fetch("/api/exams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "emergency_unlock", cycleId: dashboard.cycle.id, password, reason, confirmation }) }));
+      notify("Emergency Unlock active for 30 minutes");
+      await loadDashboard();
+    } catch (error) { notify(error instanceof Error ? error.message : "Emergency Unlock failed"); throw error; }
+    finally { setBusy(""); }
+  }
+
+  async function emergencyLock() {
+    const unlock = dashboard?.emergencyUnlock;
+    if (!unlock || !window.confirm("Lock the examination files now? Any files not uploaded will remain unchanged.")) return;
+    setBusy("emergency-lock");
+    try {
+      await readResponse(await fetch("/api/exams", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "emergency_lock", unlockId: unlock.id }) }));
+      notify("Examination files locked"); await loadDashboard();
+    } catch (error) { notify(error instanceof Error ? error.message : "Lock failed"); }
+    finally { setBusy(""); }
+  }
+
   async function loadAttempt(id: string) {
     const data = await readResponse<{ attempt: AttemptData; questions: Question[]; answers: Record<string, string[]> }>(await fetch(`/api/exams?action=attempt&id=${encodeURIComponent(id)}`, { cache: "no-store" }));
+    setRemaining(Math.max(0, Math.floor((new Date(data.attempt.deadlineAt).getTime() - Date.now()) / 1000)));
     setAttempt(data.attempt); setQuestions(data.questions); setAnswers(data.answers || {}); setResult(null);
+  }
+
+  async function leaveAttempt() {
+    await answerSaveQueue.current;
+    setAttempt(null);
+    setRemaining(null);
+    await loadDashboard();
   }
 
   async function start(attemptType: "official" | "practice") {
@@ -299,7 +409,7 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
   }
 
   if (loading && !dashboard) return <div className="exam-loading"><RefreshCw className="spin" />Loading Examination…</div>;
-  if (attempt) return <ExamRunner attempt={attempt} questions={questions} answers={answers} remaining={remaining} busy={busy === "submit"} onAnswer={saveAnswer} onFinish={() => { if (window.confirm("Submit this examination now? You cannot continue or retake an official exam.")) void submitAttempt("finish"); }} onClose={() => { if (window.confirm("Closing will submit all saved answers immediately. You cannot retake the official exam. Continue?")) void submitAttempt("close"); }} />;
+  if (attempt) return <ExamRunner attempt={attempt} questions={questions} answers={answers} remaining={remaining ?? 0} busy={busy === "submit"} onAnswer={saveAnswer} onFinish={() => { if (window.confirm("Submit this examination now? You cannot continue or retake an official exam.")) void submitAttempt("finish"); }} onClose={() => { if (window.confirm("Leave the exam for now? Saved answers and the original deadline will be kept so you can resume.")) void leaveAttempt(); }} />;
   if (result) return <ResultView result={result} questions={resultQuestions} answers={resultAnswers} onBack={() => setResult(null)} />;
 
   const cycle = dashboard?.cycle;
@@ -314,11 +424,11 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
       <div className="exam-countdown"><Clock3 /><span>{beforeOpen ? "Official exam opens in" : officialOpen ? "Official exam closes in" : cycle?.status === "draft" ? "Admin preparation" : "Practice available"}</span><strong>{formatCountdown(countdown)}</strong><small>{cycle ? cycle.title : "No published cycle"}</small></div>
     </section>
 
-    {role === "admin" && <AdminUpload cycle={cycle} month={uploadMonth} setMonth={setUploadMonth} busy={busy} upload={upload} publish={publish} />}
+    {role === "admin" && <AdminUpload cycle={cycle} month={uploadMonth} setMonth={setUploadMonth} busy={busy} upload={upload} publish={publish} emergencyUnlock={dashboard?.emergencyUnlock || null} unlock={emergencyUnlock} lock={emergencyLock} />}
 
     <section className="exam-action-grid">
-      <div className="exam-level-card"><div className="exam-card-title"><GraduationCap /><div><span>CHOOSE LEVEL</span><h2>Senior or Junior</h2></div></div><div className="exam-level-switch"><button className={selectedLevel === "senior" ? "active" : ""} onClick={() => setSelectedLevel("senior")}><Trophy />Senior<small>100 marks · 45 min</small></button><button className={selectedLevel === "junior" ? "active" : ""} onClick={() => setSelectedLevel("junior")}><Medal />Junior<small>60 marks · 30 min</small></button></div><div className="exam-start-actions"><button className="official" disabled={!officialOpen || dashboard?.officialCompleted || Boolean(busy)} onClick={() => void start("official")}><Play />{dashboard?.officialCompleted ? "Official Exam Completed" : dashboard?.activeAttempt ? "Resume Official Exam" : "Start Official Exam"}</button><button className="practice" disabled={!cycle || cycle.status !== "published" || Boolean(busy)} onClick={() => void start("practice")}><GraduationCap />Practice Anytime</button></div></div>
-      <div className="exam-rules-card"><div className="exam-card-title"><ShieldCheck /><div><span>EXAM RULES</span><h2>Fair and secure</h2></div></div><ul><li>Every candidate receives a different randomized question set.</li><li>Closing or reaching zero automatically submits the official attempt.</li><li>Official exam can be taken only once; practice is unlimited.</li><li>Inventory questions allow multiple selections with exact-match scoring.</li></ul></div>
+      <div className="exam-level-card"><div className="exam-card-title"><GraduationCap /><div><span>CHOOSE LEVEL</span><h2>Senior or Junior</h2></div></div><div className="exam-level-switch"><button className={selectedLevel === "senior" ? "active" : ""} onClick={() => setSelectedLevel("senior")}><Trophy />Senior<small>100 marks · 45 min</small></button><button className={selectedLevel === "junior" ? "active" : ""} onClick={() => setSelectedLevel("junior")}><Medal />Junior<small>60 marks · 30 min</small></button></div>{dashboard?.examMaintenance && !dashboard.activeAttempt && <p className="exam-maintenance-note"><AlertTriangle />Question files are being updated by Admin. New exams are temporarily paused until {formatDate(dashboard.examMaintenance.expiresAt)}.</p>}<div className="exam-start-actions"><button className="official" disabled={(!officialOpen && !dashboard?.activeAttempt) || dashboard?.officialCompleted || Boolean(busy) || Boolean(dashboard?.examMaintenance && !dashboard.activeAttempt)} onClick={() => void start("official")}><Play />{dashboard?.officialCompleted ? "Official Exam Completed" : dashboard?.activeAttempt ? "Resume Official Exam" : dashboard?.examMaintenance ? "Temporarily Paused" : "Start Official Exam"}</button><button className="practice" disabled={!cycle || cycle.status !== "published" || Boolean(busy) || Boolean(dashboard?.examMaintenance)} onClick={() => void start("practice")}><GraduationCap />{dashboard?.examMaintenance ? "Temporarily Paused" : "Practice Anytime"}</button></div></div>
+      <div className="exam-rules-card"><div className="exam-card-title"><ShieldCheck /><div><span>EXAM RULES</span><h2>Fair and secure</h2></div></div><ul><li>Every candidate receives a different randomized question set.</li><li>Leaving keeps saved answers; only reaching zero automatically submits.</li><li>Official exam can be taken only once; practice is unlimited.</li><li>Inventory questions allow multiple selections with exact-match scoring.</li></ul></div>
     </section>
 
     <Leaderboards boards={dashboard?.leaderboards || { senior: [], junior: [] }} />
@@ -327,14 +437,43 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
   </div>;
 }
 
-function AdminUpload({ cycle, month, setMonth, busy, upload, publish }: { cycle: Cycle | null | undefined; month: string; setMonth: (value: string) => void; busy: string; upload: (section: ExamSection, file: File) => Promise<void>; publish: () => Promise<void> }) {
-  const items: Array<{ section: ExamSection; count: number; file?: string }> = [
-    { section: "price", count: cycle?.priceCount || 0, file: cycle?.priceFileName },
+function AdminUpload({ cycle, month, setMonth, busy, upload, publish, emergencyUnlock, unlock, lock }: {
+  cycle: Cycle | null | undefined; month: string; setMonth: (value: string) => void; busy: string;
+  upload: (section: ExamSection, file: File | File[]) => Promise<void>; publish: () => Promise<void>;
+  emergencyUnlock: EmergencyUnlock | null; unlock: (password: string, reason: string, confirmation: string) => Promise<void>; lock: () => Promise<void>;
+}) {
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [password, setPassword] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const items: Array<{ section: ExamSection; count: number; file?: string; pricePools?: { junior: number; senior: number } }> = [
+    { section: "price", count: cycle?.priceSeniorCount || cycle?.priceCount || 0, file: cycle?.priceFileName, pricePools: { junior: cycle?.priceJuniorCount || 0, senior: cycle?.priceSeniorCount || cycle?.priceCount || 0 } },
     { section: "supplier", count: cycle?.supplierCount || 0, file: cycle?.supplierFileName },
     { section: "inventory", count: cycle?.inventoryCount || 0, file: cycle?.inventoryFileName },
   ];
-  const ready = (cycle?.priceCount || 0) >= 50 && (cycle?.supplierCount || 0) >= 25 && (cycle?.inventoryCount || 0) >= 30;
-  return <section className="exam-admin-upload"><header><div><ShieldCheck /><span><small>ADMIN CONTROL</small><h2>Monthly Question Files</h2></span></div><label>Exam month<input type="month" value={month} onChange={(event) => setMonth(event.target.value)} disabled={cycle?.status === "published"} /></label></header><div className="exam-upload-grid">{items.map((item) => <label className={item.count ? "uploaded" : ""} key={item.section}><span>{item.count ? <CheckCircle2 /> : <FileSpreadsheet />}<b>{sectionNames[item.section]}</b><small>{item.file || "Choose the approved Excel workbook"}</small></span><em>{item.count.toLocaleString()} products</em><input type="file" accept=".xlsx,.xls,.csv" disabled={cycle?.status === "published" || busy === `upload-${item.section}`} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(item.section, file); event.currentTarget.value = ""; }} /><strong><Upload />{busy === `upload-${item.section}` ? "Importing…" : cycle?.status === "published" ? "Locked" : "Upload file"}</strong></label>)}</div><button className="exam-publish" disabled={!ready || cycle?.status === "published" || Boolean(busy)} onClick={() => void publish()}><Sparkles />{cycle?.status === "published" ? "Published and Locked" : "Publish Monthly Examination"}</button></section>;
+  const ready = (cycle?.priceJuniorCount || 0) >= 10 && (cycle?.priceSeniorCount || 0) >= 50 && (cycle?.supplierCount || 0) >= 25 && (cycle?.inventoryCount || 0) >= 30;
+  const published = cycle?.status === "published";
+  const canUpload = !published || Boolean(emergencyUnlock);
+
+  async function confirmUnlock() {
+    try {
+      await unlock(password, reason, confirmation);
+      setPassword(""); setReason(""); setConfirmation(""); setShowUnlock(false);
+    } catch {
+      // Keep the dialog open so the Admin can correct the password or details.
+    }
+  }
+
+  return <section className="exam-admin-upload">
+    <header><div><ShieldCheck /><span><small>ADMIN CONTROL</small><h2>Monthly Question Files</h2></span></div><label>Exam month<input type="month" value={month} onChange={(event) => setMonth(event.target.value)} disabled={published} /></label></header>
+    {published && emergencyUnlock && <div className="exam-unlock-active"><AlertTriangle /><div><strong>Emergency Unlock Active</strong><span>{emergencyUnlock.sections.length}/3 files replaced · automatically locks at {formatDate(emergencyUnlock.expiresAt)}</span><small>Reason: {emergencyUnlock.reason}</small></div><button disabled={Boolean(busy)} onClick={() => void lock()}>Lock Now</button></div>}
+    <div className="exam-upload-grid">{items.map((item) => {
+      const replaced = emergencyUnlock?.sections.includes(item.section);
+      return <label className={`${item.count ? "uploaded" : ""}${replaced ? " emergency-replaced" : ""}`} key={item.section}><span>{item.count ? <CheckCircle2 /> : <FileSpreadsheet />}<b>{sectionNames[item.section]}</b><small>{item.file || (item.section === "supplier" ? "Choose one or more approved Excel workbooks" : "Choose the approved Excel workbook")}</small></span><em>{item.pricePools ? <><span>Junior Pool: {item.pricePools.junior.toLocaleString()}</span><span>Senior Pool: {item.pricePools.senior.toLocaleString()}{replaced ? " · Replaced" : ""}</span></> : <span>{item.count.toLocaleString()} products{replaced ? " · Replaced" : ""}</span>}</em><input type="file" accept=".xlsx,.xls,.csv" multiple={item.section === "supplier"} disabled={!canUpload || Boolean(busy)} onChange={(event) => { const files = [...(event.target.files || [])]; if (files.length) void upload(item.section, item.section === "supplier" ? files : files[0]); event.currentTarget.value = ""; }} /><strong><Upload />{busy === `upload-${item.section}` ? "Importing…" : published && !emergencyUnlock ? "Locked" : published ? "Replace file" : "Upload file"}</strong></label>;
+    })}</div>
+    {published ? <button className={emergencyUnlock ? "exam-publish emergency-open" : "exam-publish"} disabled={Boolean(busy) || Boolean(emergencyUnlock)} onClick={() => setShowUnlock(true)}><UnlockKeyhole />{emergencyUnlock ? "Emergency Unlock Active" : "Emergency Unlock"}</button> : <button className="exam-publish" disabled={!ready || Boolean(busy)} onClick={() => void publish()}><Sparkles />Publish Monthly Examination</button>}
+    {showUnlock && <div className="exam-unlock-modal" role="dialog" aria-modal="true" aria-labelledby="emergency-unlock-title"><div className="exam-unlock-panel"><button className="exam-modal-close" onClick={() => setShowUnlock(false)} aria-label="Close"><X /></button><div className="exam-unlock-heading"><AlertTriangle /><div><span>ADMIN SECURITY</span><h3 id="emergency-unlock-title">Emergency Unlock</h3></div></div><p>Existing in-progress exams keep their current questions. New exams will be paused while the three files are being replaced.</p><label>Reason for emergency change<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Explain why the published files must be replaced" maxLength={500} /></label><label>Admin Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your login password" /></label><label>Confirmation<input value={confirmation} onChange={(event) => setConfirmation(event.target.value.toUpperCase())} placeholder="Type UNLOCK" autoCapitalize="characters" /></label><div className="exam-unlock-warning"><ShieldCheck /><span>This access lasts 30 minutes. Every replacement and the stated reason will be saved in Audit Log.</span></div><div className="exam-modal-actions"><button onClick={() => setShowUnlock(false)}>Cancel</button><button className="danger" disabled={busy === "emergency-unlock" || reason.trim().length < 10 || !password || confirmation !== "UNLOCK"} onClick={() => void confirmUnlock()}>{busy === "emergency-unlock" ? "Verifying…" : "Confirm Emergency Unlock"}</button></div></div></div>}
+  </section>;
 }
 
 function ExamRunner({ attempt, questions, answers, remaining, busy, onAnswer, onFinish, onClose }: { attempt: AttemptData; questions: Question[]; answers: Record<string, string[]>; remaining: number; busy: boolean; onAnswer: (question: Question, selected: string[]) => Promise<void>; onFinish: () => void; onClose: () => void }) {

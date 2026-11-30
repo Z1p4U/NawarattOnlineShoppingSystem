@@ -10,6 +10,8 @@ import { recordAuditLog } from "../../../lib/audit-log";
 import { getOperationalPeriod, isLiveDate } from "../../../lib/operational-period";
 import { removeCustomersWithSaleFromPendingGrowth } from "../../../lib/sales-growth-reconciliation";
 import { fulfillActivePurchaseRequestsForBatch, resyncPurchaseRequestAllocationsForOrder, restoreActivePurchaseRequestAllocations } from "../../../lib/purchase-request-reconciliation";
+import { activeProductCustomerCountsByCode, ensureProductCustomerCountsFresh, normalizeProductCode } from "../../../lib/product-customer-count";
+import { classifyPurchaseApproval } from "../../../lib/purchase-approval-policy";
 
 const ROUTES = ["HTY Ways", "Pick Up", "Aung Mingalar", "BayinNaung"];
 const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
@@ -45,7 +47,13 @@ type WarehouseBatch = {
 };
 
 type OrderRow = typeof orders.$inferSelect;
-type OrderItemRow = typeof saleOrderItems.$inferSelect;
+type OrderItemRow = typeof saleOrderItems.$inferSelect & {
+  customerCount6m?: number;
+  customerCountAsOf?: string;
+  customerCountHistoryComplete?: boolean;
+  purchaseAutoApprovalEligible?: boolean;
+  purchaseApprovalReason?: string;
+};
 
 function cleanText(value: unknown, max = 180) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -163,7 +171,21 @@ async function itemsForOrders(db: ReturnType<typeof getDb>, orderIds: number[]) 
   for (let offset = 0; offset < uniqueIds.length; offset += chunkSize) {
     const ids = uniqueIds.slice(offset, offset + chunkSize);
     const rows = await db.select().from(saleOrderItems).where(inArray(saleOrderItems.orderId, ids)).orderBy(asc(saleOrderItems.batchSequence), asc(saleOrderItems.originalRowNumber), asc(saleOrderItems.id));
-    for (const row of rows) grouped.set(row.orderId, [...(grouped.get(row.orderId) || []), row]);
+    const countSnapshot = await activeProductCustomerCountsByCode(rows.map((row) => row.originalProductCode || row.matchedProductCode));
+    for (const row of rows) {
+      const productCode = normalizeProductCode(row.originalProductCode || row.matchedProductCode);
+      const count = countSnapshot.map.get(productCode);
+      const decision = classifyPurchaseApproval({ productCode, customerCount6m: count?.uniqueCustomerCount || 0, historyComplete: Boolean(count?.historyComplete) });
+      const presented = {
+        ...row,
+        customerCount6m: count?.uniqueCustomerCount || 0,
+        customerCountAsOf: countSnapshot.run?.asOfDate || "",
+        customerCountHistoryComplete: Boolean(count?.historyComplete),
+        purchaseAutoApprovalEligible: decision.autoApprove,
+        purchaseApprovalReason: decision.reason,
+      };
+      grouped.set(row.orderId, [...(grouped.get(row.orderId) || []), presented]);
+    }
   }
   return grouped;
 }
@@ -1189,6 +1211,7 @@ export async function PATCH(request: Request) {
     const additionalNotifications: Array<Parameters<typeof notifyDepartments>[0]> = [];
     let saleApprovedToBuyItems: Array<{ orderItemId: number; productName: string; productCode: string; quantity: number; unit: string; batchSequence: number }> = [];
     let purchaseReconcileBatchSequence = 0;
+    let autoCreateEligiblePurchaseRequests = false;
     let message = "Order updated";
 
     if (action === "route_salesperson") {
@@ -1415,6 +1438,7 @@ export async function PATCH(request: Request) {
       values.warehouseConfirmedAt = allFinished ? now : current.warehouseConfirmedAt;
       values.dispatchStatus = allFinished ? "packed" : "awaiting_warehouse";
       values.addonPending = !allFinished;
+      autoCreateEligiblePurchaseRequests = allFinished;
       purchaseReconcileBatchSequence = batchSequence;
       message = `Warehouse Order #${batchSequence}: ${packageMode === "original" ? `${linkedPackageOrder ? `${linkedPackageOrder.orderNo} • ` : ""}မူလ Package ထဲပေါင်း • Package count မတိုး` : `${boxes} ဘုံး / ${bundles} ဆွဲ • Package အသစ်`} • Picker: ${itemPackedBy} • Checker: ${itemCheckedBy} • ပုံးပိတ်: ${boxClosedBy}`;
       if (allFinished) departmentNotification = { roles: ["sale"], title: "Warehouse Finished ဖြစ်ပါပြီ", message: `${current.customerName} • ${current.orderNo} • Voucher ဖြည့်ရန်`, targetTab: "sale", sourceId: current.id, actor: user.displayName };
@@ -1442,15 +1466,23 @@ export async function PATCH(request: Request) {
         }
       }
       saleApprovedToBuyItems = substitutionItems
-        .filter((item) => item.shortageQuantity > 0)
-        .map((item) => ({
-          orderItemId: item.id,
-          productName: item.originalDescription,
-          productCode: item.originalProductCode,
-          quantity: toBuyQuantityById.has(item.id) ? toBuyQuantityById.get(item.id)! : item.shortageQuantity,
-          unit: item.originalUnit || "Unit",
-          batchSequence: item.batchSequence,
-        }))
+        .map((item) => {
+          const similarQuantity = item.substitutionStatus === "confirmed"
+            ? Math.max(0, item.substituteQuantity)
+            : 0;
+          const remainingShortage = Math.max(0, item.shortageQuantity - similarQuantity);
+          const requestedQuantity = toBuyQuantityById.has(item.id)
+            ? toBuyQuantityById.get(item.id)!
+            : remainingShortage;
+          return {
+            orderItemId: item.id,
+            productName: item.originalDescription,
+            productCode: item.originalProductCode,
+            quantity: Math.min(remainingShortage, requestedQuantity),
+            unit: item.originalUnit || "Unit",
+            batchSequence: item.batchSequence,
+          };
+        })
         .filter((item) => item.quantity > 0);
       const warehouseBatches = readWarehouseBatches(current);
       const rawVoucherAmounts = Array.isArray(payload.voucherAmounts) ? payload.voucherAmounts : [];
@@ -1666,27 +1698,90 @@ export async function PATCH(request: Request) {
       const existingRequests = await db.select({ note: purchaseRequests.note }).from(purchaseRequests).where(eq(purchaseRequests.orderId, current.id));
       const existingOrderItemIds = new Set(existingRequests.map((request) => Number(request.note.match(/Order Item (\d+)/)?.[1] || 0)).filter(Boolean));
       const newToBuyItems = saleApprovedToBuyItems.filter((item) => !existingOrderItemIds.has(item.orderItemId));
+      await ensureProductCustomerCountsFresh(`${user.displayName} • Purchase approval check`);
+      const countSnapshot = await activeProductCustomerCountsByCode(newToBuyItems.map((item) => item.productCode));
+      const approvedAt = new Date().toISOString();
       for (let offset = 0; offset < newToBuyItems.length; offset += 8) {
-        await db.insert(purchaseRequests).values(newToBuyItems.slice(offset, offset + 8).map((item) => ({
-          orderId: current.id,
-          batchSequence: item.batchSequence,
-          productName: item.productName,
-          productCode: item.productCode,
-          quantity: item.quantity,
-          unit: item.unit,
-          note: `Auto To Buy • Salesman approved • Order Item ${item.orderItemId}`,
-          status: "pending",
-          requestedBy: user.displayName,
-          updatedBy: user.displayName,
-        })));
+        await db.insert(purchaseRequests).values(newToBuyItems.slice(offset, offset + 8).map((item) => {
+          const productCode = normalizeProductCode(item.productCode);
+          const count = countSnapshot.map.get(productCode);
+          const decision = classifyPurchaseApproval({ productCode, customerCount6m: count?.uniqueCustomerCount || 0, historyComplete: Boolean(count?.historyComplete) });
+          return {
+            orderId: current.id,
+            batchSequence: item.batchSequence,
+            productName: item.productName,
+            productCode: item.productCode,
+            quantity: item.quantity,
+            unit: item.unit,
+            note: `Auto To Buy • Salesman approved • Order Item ${item.orderItemId}`,
+            status: "pending",
+            requestedBy: user.displayName,
+            updatedBy: user.displayName,
+            customerCount6m: count?.uniqueCustomerCount || 0,
+            customerCountAsOf: countSnapshot.run?.asOfDate || "",
+            customerCountHistoryComplete: Boolean(count?.historyComplete),
+            approvalMethod: "salesman_confirmation",
+            approvalTimestamp: approvedAt,
+            approvalReason: `${decision.reason} • Confirmed by ${user.displayName}`,
+          };
+        }));
       }
     }
     const [updated] = await db.update(orders).set(values).where(eq(orders.id, id)).returning();
+    if (autoCreateEligiblePurchaseRequests) {
+      await ensureProductCustomerCountsFresh(`${user.displayName} • Warehouse completion approval check`);
+      const shortageItems = await db.select().from(saleOrderItems).where(eq(saleOrderItems.orderId, updated.id));
+      const countSnapshot = await activeProductCustomerCountsByCode(shortageItems.map((item) => item.originalProductCode || item.matchedProductCode));
+      const existingRequests = await db.select({ note: purchaseRequests.note }).from(purchaseRequests).where(eq(purchaseRequests.orderId, updated.id));
+      const existingOrderItemIds = new Set(existingRequests.map((request) => Number(request.note.match(/Order Item (\d+)/)?.[1] || 0)).filter(Boolean));
+      const approvedAt = new Date().toISOString();
+      const autoApproved = shortageItems.map((item) => {
+        const similarQuantity = item.substitutionStatus === "confirmed" ? Math.max(0, item.substituteQuantity) : 0;
+        const quantity = Math.max(0, item.shortageQuantity - similarQuantity);
+        const productCode = normalizeProductCode(item.originalProductCode || item.matchedProductCode);
+        const count = countSnapshot.map.get(productCode);
+        const decision = classifyPurchaseApproval({ productCode, customerCount6m: count?.uniqueCustomerCount || 0, historyComplete: Boolean(count?.historyComplete) });
+        return { item, quantity, productCode, count, decision };
+      }).filter((entry) => entry.quantity > 0 && entry.decision.autoApprove && !existingOrderItemIds.has(entry.item.id));
+      for (let offset = 0; offset < autoApproved.length; offset += 8) {
+        await db.insert(purchaseRequests).values(autoApproved.slice(offset, offset + 8).map(({ item, quantity, count, decision }) => ({
+          orderId: updated.id,
+          batchSequence: item.batchSequence,
+          productName: item.originalDescription,
+          productCode: item.originalProductCode || item.matchedProductCode,
+          quantity,
+          unit: item.originalUnit || "Unit",
+          note: `Auto To Buy • 6M Customer Count approval • Order Item ${item.id}`,
+          status: "pending",
+          requestedBy: "System",
+          updatedBy: "System",
+          customerCount6m: count?.uniqueCustomerCount || 0,
+          customerCountAsOf: countSnapshot.run?.asOfDate || "",
+          customerCountHistoryComplete: Boolean(count?.historyComplete),
+          approvalMethod: decision.approvalMethod,
+          approvalTimestamp: approvedAt,
+          approvalReason: decision.reason,
+        })));
+      }
+      if (autoApproved.length) {
+        await notifyDepartments({ roles: ["purchase"], title: `Customer Count Auto Approved • ${autoApproved.length} Products`, message: `${updated.customerName} • ${updated.orderNo} • Salesman confirmation skipped`, targetTab: "purchase", sourceId: updated.id, actor: "System" });
+        await recordAuditLog(user, { action: "purchase_request_auto_approved_6m_customer_count", entityType: "order", entityId: updated.id, summary: `${updated.orderNo} • ${autoApproved.length} Products • Customer Count (6M) ≥ 5` });
+      }
+    }
     if (purchaseReconcileBatchSequence > 0) {
       const purchaseSync = await fulfillActivePurchaseRequestsForBatch({ orderId: updated.id, batchSequence: purchaseReconcileBatchSequence, actor: user.displayName });
       if (purchaseSync.quantity > 0) {
-        await notifyDepartments({ roles: ["purchase", "sale"], title: "ဝယ်ရန်စာရင်းကို Stock ဖြင့် ဖြည့်ဆည်းပြီး", message: `${updated.customerName} • ${purchaseSync.itemCount} Products • Qty ${purchaseSync.quantity} • Active List မှ အလိုအလျောက်ဖယ်ပြီး`, targetTab: "purchase", sourceId: updated.id, actor: user.displayName });
-        await recordAuditLog(user, { action: "purchase_request_resolved_by_available_stock", entityType: "order", entityId: updated.id, summary: `${updated.orderNo} • ဝယ်ရန်စာရင်း ${purchaseSync.requestCount} ခု • Qty ${purchaseSync.quantity} ကို Picked & Checked Stock ဖြင့် ဖြည့်ဆည်းခဲ့သည်` });
+        const resolutionTitle = purchaseSync.similarQuantity > 0 && purchaseSync.stockQuantity === 0
+          ? "ဝယ်ရန်စာရင်းကို Similar Product ဖြင့် ဖြေရှင်းပြီး"
+          : purchaseSync.similarQuantity > 0
+            ? "ဝယ်ရန်စာရင်းကို Stock / Similar Product ဖြင့် ဖြေရှင်းပြီး"
+            : "ဝယ်ရန်စာရင်းကို Stock ဖြင့် ဖြည့်ဆည်းပြီး";
+        const resolutionDetail = [
+          purchaseSync.stockQuantity > 0 ? `Stock Qty ${purchaseSync.stockQuantity}` : "",
+          purchaseSync.similarQuantity > 0 ? `Similar Product Qty ${purchaseSync.similarQuantity}` : "",
+        ].filter(Boolean).join(" • ");
+        await notifyDepartments({ roles: ["purchase", "sale"], title: resolutionTitle, message: `${updated.customerName} • ${purchaseSync.itemCount} Products • ${resolutionDetail} • Active List မှ အလိုအလျောက်ဖယ်ပြီး`, targetTab: "purchase", sourceId: updated.id, actor: user.displayName });
+        await recordAuditLog(user, { action: purchaseSync.similarQuantity > 0 ? "purchase_request_resolved_by_similar_product" : "purchase_request_resolved_by_available_stock", entityType: "order", entityId: updated.id, summary: `${updated.orderNo} • ဝယ်ရန်စာရင်း ${purchaseSync.requestCount} ခု • ${resolutionDetail} ဖြင့် ဖြေရှင်းခဲ့သည်` });
       }
     }
     if (action === "customer" && updated.warehouseStatus === "finished") {

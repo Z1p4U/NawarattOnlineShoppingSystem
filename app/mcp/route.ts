@@ -6,6 +6,7 @@ import { notifyDepartments } from "../../lib/department-notifications";
 import { recordAuditLog } from "../../lib/audit-log";
 import { commitWeeklyProductKnowledge } from "../../lib/weekly-product-knowledge";
 import { runDailySalesGrowthReconciliation } from "../../lib/sales-growth-daily";
+import { refreshProductCustomerCounts6m } from "../../lib/product-customer-count";
 
 const MCP_VERSION = "2026-07-28";
 const TYPES = new Set(["incoming", "stock_out", "top_sale", "low_sale", "overstock", "near_expired", "price_change", "supplier"]);
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   try { body = await request.json() as RpcRequest; } catch { return rpcError(null, -32700, "Parse error"); }
   const id = body.id;
   if (body.method === "server/discover") return rpc(id, { name: "Nawaratt Product Intelligence", version: "1.0.0", supportedVersions: [MCP_VERSION], capabilities: { tools: {} } });
-  if (body.method === "tools/list") return rpc(id, { tools: [syncTool, weeklyKnowledgeSyncTool, salesGrowthReconciliationTool, statusTool, purchaseSyncTool, purchaseRecordTool, purchaseStatusTool, pendingSaleOrderPhotosTool, completeSaleOrderPhotoSyncTool] });
+  if (body.method === "tools/list") return rpc(id, { tools: [syncTool, weeklyKnowledgeSyncTool, salesGrowthReconciliationTool, customerCountRefreshTool, statusTool, purchaseSyncTool, purchaseRecordTool, purchaseStatusTool, pendingSaleOrderPhotosTool, completeSaleOrderPhotoSyncTool] });
   if (body.method !== "tools/call") return rpcError(id, -32601, "Method not found", 404);
 
   const user = await requireAdmin(request);
@@ -48,6 +49,11 @@ export async function POST(request: Request) {
     if (name === "reconcile_sales_growth") {
       const result = await runDailySalesGrowthReconciliation(`${user.displayName} • Daily 10:00 AM`);
       return rpc(id, { content: [{ type: "text", text: `Sales Growth reconciliation completed: ${result.customersWithSaleVr} customers with Sale VR` }], structuredContent: result });
+    }
+    if (name === "refresh_product_customer_counts_6m") {
+      const result = await refreshProductCustomerCounts6m(`${user.displayName} • Daily 10:00 AM`);
+      await recordAuditLog(user, { action: "product_customer_count_6m_refreshed", entityType: "management_report", entityId: result.runId, summary: `${result.windowStart} to ${result.windowEnd} • ${result.productCount} Products • History ${result.historyComplete ? "Complete" : "Incomplete"}` });
+      return rpc(id, { content: [{ type: "text", text: `Product Customer Count (6M) refreshed: ${result.productCount} products` }], structuredContent: result });
     }
     if (name === "get_product_intelligence_status") return rpc(id, await getStatus());
     if (name === "sync_purchase_requests") return rpc(id, await savePurchaseRequests(args, user));
@@ -392,6 +398,12 @@ const salesGrowthReconciliationTool = {
   name: "reconcile_sales_growth",
   title: "Reconcile Sales Growth",
   description: "Run the Team A and Team B seven-day Sale VR reconciliation and remove only unstarted Follow Up and Route Sale candidates that now have Sale VR.",
+  inputSchema: { type: "object", additionalProperties: false, properties: {} },
+};
+const customerCountRefreshTool = {
+  name: "refresh_product_customer_counts_6m",
+  title: "Refresh Product Customer Count (6M)",
+  description: "Recalculate rolling six-month unique Customer Count per Product Code from actual non-returned Sale VR records. Count each Customer ID once per product and preserve the last successful snapshot if refresh fails.",
   inputSchema: { type: "object", additionalProperties: false, properties: {} },
 };
 const statusTool = { name: "get_product_intelligence_status", title: "Get Product Intelligence Status", description: "Verify the latest saved daily Product Knowledge sync.", inputSchema: { type: "object", additionalProperties: false, properties: {} } };

@@ -45,6 +45,8 @@ import TrialArchivePanel from "./trial-archive-panel";
 import ProductMasterPage, { ProductSearchSelect, type MasterProduct } from "./product-master";
 import DuplicateDetectionPanel from "./duplicate-detection-panel";
 import ExaminationModule from "./examination-module";
+import HistoricalOutstandingReport from "./historical-outstanding-report";
+import ProductCustomerCountReport from "./product-customer-count-report";
 
 type AppRole = "admin" | "sale" | "warehouse" | "purchase" | "delivery" | "finance" | "viewer";
 type Tab = "dashboard" | "modules" | "products" | "orders" | "sale" | "warehouse" | "purchase" | "finance" | "chat" | "admin" | "settings" | "exam";
@@ -57,7 +59,7 @@ type DebtSort = "days-desc" | "outstanding-desc" | "voucher-desc";
 type ReportPaymentFilter = "all" | "paid" | "partial" | "unpaid";
 type ReportDeliveryFilter = "all" | "pending" | "out_for_delivery" | "delivered" | "partial" | "returned" | "rescheduled";
 type ReportOutstandingFilter = "all" | "5_plus" | "10_plus" | "20_plus";
-type ManagementReportView = "overview" | "sale-vouchers";
+type ManagementReportView = "overview" | "sale-vouchers" | "historical-outstanding" | "product-customer-count";
 
 type StaffUser = {
   email: string;
@@ -172,6 +174,11 @@ type OrderItem = {
   substitutionReturnReason: string;
   verifiedBy: string;
   verifiedAt: string;
+  customerCount6m?: number;
+  customerCountAsOf?: string;
+  customerCountHistoryComplete?: boolean;
+  purchaseAutoApprovalEligible?: boolean;
+  purchaseApprovalReason?: string;
 };
 
 type Order = {
@@ -289,6 +296,12 @@ type PurchaseRequest = {
   arrivalStatus?: "full" | "partial" | "review" | "none";
   arrivalAllocationIds?: number[];
   reviewReason?: string;
+  customerCount6m?: number;
+  customerCountAsOf?: string;
+  customerCountHistoryComplete?: boolean;
+  approvalMethod?: string;
+  approvalTimestamp?: string;
+  approvalReason?: string;
 };
 
 type ArrivalState = "full" | "partial" | "review" | "none";
@@ -345,6 +358,13 @@ function purchaseGroupBucket(items: PurchaseRequest[]): PurchaseStatusBucket {
 
 function purchaseStatusLabel(status: PurchaseStatusBucket) {
   return status === "pending" ? "ဝယ်ရန်" : status === "ordered_company" ? "မှာပြီး Company" : status === "ordered_mglz" ? "မှာပြီး MGLZ" : status === "stock_out" ? "ပစ္စည်းပြတ်" : "မရပါ";
+}
+
+function remainingToBuyQuantity(item: OrderItem) {
+  const similarQuantity = item.substitutionStatus === "confirmed"
+    ? Math.max(0, item.substituteQuantity)
+    : 0;
+  return Math.max(0, item.shortageQuantity - similarQuantity);
 }
 
 function purchaseTimeBucket(requestedAt: string): PurchaseTimeBucket {
@@ -1130,6 +1150,60 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
       return aPriority - bPriority || a.createdAt.localeCompare(b.createdAt);
     }), [filtered]);
   const onTheWayOrders = useMemo(() => filtered.filter((order) => ["out_for_delivery", "partial"].includes(order.dispatchStatus)), [filtered]);
+  const deliveryCustomerBalances = useMemo(() => {
+    type DeliveryBalanceRow = {
+      key: string;
+      customerName: string;
+      township: string;
+      route: string;
+      deliveryPending: number;
+      deliveryPendingOrders: number;
+      ready: number;
+      readyOrders: number;
+      onTheWay: number;
+      onTheWayOrders: number;
+      total: number;
+      totalOrders: number;
+      totalBoxes: number;
+      totalBundles: number;
+    };
+    const rows = new Map<string, DeliveryBalanceRow>();
+    const addOrder = (order: Order, bucket: "deliveryPending" | "ready" | "onTheWay") => {
+      const key = order.customerKey?.trim() || customerBalanceKey(order.customerName, order.township);
+      const row = rows.get(key) ?? {
+        key,
+        customerName: order.customerName,
+        township: order.township,
+        route: order.route,
+        deliveryPending: 0,
+        deliveryPendingOrders: 0,
+        ready: 0,
+        readyOrders: 0,
+        onTheWay: 0,
+        onTheWayOrders: 0,
+        total: 0,
+        totalOrders: 0,
+        totalBoxes: 0,
+        totalBundles: 0,
+      };
+      const remainingPackages = totals(order).remaining;
+      const remainingBoxes = Math.max(0, order.initialBoxes + order.addonBoxes - order.deliveredBoxes);
+      const remainingBundles = Math.max(0, order.initialBundles + order.addonBundles - order.deliveredBundles);
+      row[bucket] += remainingPackages;
+      if (bucket === "deliveryPending") row.deliveryPendingOrders += 1;
+      if (bucket === "ready") row.readyOrders += 1;
+      if (bucket === "onTheWay") row.onTheWayOrders += 1;
+      row.total += remainingPackages;
+      row.totalOrders += 1;
+      row.totalBoxes += remainingBoxes;
+      row.totalBundles += remainingBundles;
+      rows.set(key, row);
+    };
+    approvalPendingDeliveryOrders.forEach((order) => addOrder(order, "deliveryPending"));
+    pendingDeliveryOrders.forEach((order) => addOrder(order, "ready"));
+    onTheWayOrders.forEach((order) => addOrder(order, "onTheWay"));
+    return [...rows.values()].sort((a, b) => b.total - a.total || b.totalOrders - a.totalOrders || a.customerName.localeCompare(b.customerName));
+  }, [approvalPendingDeliveryOrders, onTheWayOrders, pendingDeliveryOrders]);
   const deliveredOrders = useMemo(() => financeOrders
     .filter((order) => {
       if (order.dispatchStatus !== "delivered") return false;
@@ -1751,7 +1825,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
       body: JSON.stringify({
         id: item.id,
         sourceType: item.sourceType,
-        action: action === "edit" ? "admin_edit_quantity" : "admin_cancel_duplicate",
+        action: action === "edit" ? "admin_edit_quantity" : "admin_delete_request",
         quantity,
         reason,
       }),
@@ -1949,9 +2023,9 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
           </section>
 
           {(canSale || role === "finance") && <section className="management-report" id="management-report">
-            <div className="management-report-head"><div><FileSpreadsheet size={20} /><span><strong>{managementReportView === "overview" ? "Management Report" : "Sale Voucher Report"}</strong><small>{managementPeriod} • {managementReportView === "overview" ? "Sale, Payment, Route, Delivery & Outstanding" : "Sale Voucher Date အလိုက် အသေးစိတ်စာရင်း"}</small></span></div><div><button onClick={() => void (managementReportView === "overview" ? downloadManagementExcel() : downloadSaleVoucherExcel())}><FileSpreadsheet size={16} />Excel</button><button onClick={managementReportView === "overview" ? printManagementReport : printSaleVoucherReport}><Printer size={16} />PDF / Print</button></div></div>
-            <div className="management-report-tabs"><button className={managementReportView === "overview" ? "active" : ""} onClick={() => setManagementReportView("overview")}>Management Summary</button><button className={managementReportView === "sale-vouchers" ? "active" : ""} onClick={() => setManagementReportView("sale-vouchers")}>Sale Voucher Report</button></div>
-            <div className="management-report-filters">
+            <div className="management-report-head"><div><FileSpreadsheet size={20} /><span><strong>{managementReportView === "overview" ? "Management Report" : managementReportView === "sale-vouchers" ? "Sale Voucher Report" : managementReportView === "historical-outstanding" ? "Historical Outstanding Balance" : "Product Customer Count (6M)"}</strong><small>{managementReportView === "historical-outstanding" ? "Daily Closing • Comparison • Customer Ledger" : managementReportView === "product-customer-count" ? "Rolling six months • Unique Customer ID per Product Code" : `${managementPeriod} • ${managementReportView === "overview" ? "Sale, Payment, Route, Delivery & Outstanding" : "Sale Voucher Date အလိုက် အသေးစိတ်စာရင်း"}`}</small></span></div>{(managementReportView === "overview" || managementReportView === "sale-vouchers") && <div><button onClick={() => void (managementReportView === "overview" ? downloadManagementExcel() : downloadSaleVoucherExcel())}><FileSpreadsheet size={16} />Excel</button><button onClick={managementReportView === "overview" ? printManagementReport : printSaleVoucherReport}><Printer size={16} />PDF / Print</button></div>}</div>
+            <div className="management-report-tabs"><button className={managementReportView === "overview" ? "active" : ""} onClick={() => setManagementReportView("overview")}>Management Summary</button><button className={managementReportView === "sale-vouchers" ? "active" : ""} onClick={() => setManagementReportView("sale-vouchers")}>Sale Voucher Report</button><button className={managementReportView === "historical-outstanding" ? "active" : ""} onClick={() => setManagementReportView("historical-outstanding")}>Historical Outstanding</button><button className={managementReportView === "product-customer-count" ? "active" : ""} onClick={() => setManagementReportView("product-customer-count")}>Product Customer Count (6M)</button></div>
+            {(managementReportView === "overview" || managementReportView === "sale-vouchers") && <div className="management-report-filters">
               <label><span>Sale Team</span><select value={reportSaleTeamFilter} onChange={(event) => { const team = event.target.value as "All" | SaleTeamKey; setReportSaleTeamFilter(team); if (team !== "All" && !SALE_TEAM_MEMBERS[team].includes(reportSalespersonFilter)) setReportSalespersonFilter("All"); }}><option value="All">All Sale Teams</option><option value="A">Sale Team A</option><option value="B">Sale Team B</option></select></label>
               <label><span>Sale Men</span><select value={reportSalespersonFilter} onChange={(event) => setReportSalespersonFilter(event.target.value)}><option value="All">All Sale Men</option>{reportTeamMembers.map((person) => <option value={person} key={person}>{person}</option>)}</select></label>
               <label><span>Payment</span><select value={reportPaymentFilter} onChange={(event) => setReportPaymentFilter(event.target.value as ReportPaymentFilter)}><option value="all">All Payment</option><option value="paid">Paid</option><option value="partial">Partial</option><option value="unpaid">Unpaid</option></select></label>
@@ -1959,7 +2033,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
               <label><span>Delivery Status</span><select value={reportDeliveryFilter} onChange={(event) => setReportDeliveryFilter(event.target.value as ReportDeliveryFilter)}><option value="all">All Status</option><option value="pending">ပို့ရန်ကျန်</option><option value="out_for_delivery">On the way</option><option value="delivered">ပို့ပြီး</option><option value="partial">တစ်စိတ်တစ်ပိုင်းပို့ပြီး</option><option value="returned">ပြန်အပ်</option><option value="rescheduled">ပြန်ချိန်း</option></select></label>
               <label><span>Outstanding</span><select value={reportOutstandingFilter} onChange={(event) => setReportOutstandingFilter(event.target.value as ReportOutstandingFilter)}><option value="all">All Outstanding</option><option value="5_plus">ကြွေးကျန်ရှိ ငွေမပေး ၅ ရက်</option><option value="10_plus">ကြွေးကျန်ရှိ ငွေမပေး ၁၀ ရက်</option><option value="20_plus">ကြွေးကျန်ရှိ ငွေမပေး ၂၀ ရက်</option></select></label>
               {(reportHasPeopleFilter || reportHasOrderDimensionFilters || reportOutstandingFilter !== "all") && <button className="management-filter-clear" onClick={clearManagementFilters}><X size={14} />Clear</button>}
-            </div>
+            </div>}
             {managementReportView === "overview" ? <>
             <div className="management-filter-note"><span>{managementFilterSummary}</span><b>{reportOrders.length} Orders • {reportPayments.length} Payments • {reportLedgers.length} Customers</b></div>
             <div className="management-kpis"><div><span>Sale Orders</span><strong>{managementSummary.orders}</strong></div><div><span>Sale VR</span><strong>{money(managementSummary.vouchers)}</strong><small>MMK</small></div><div><span>Payment</span><strong>{money(managementSummary.payments)}</strong><small>MMK</small></div><div className="outstanding"><span>Outstanding</span><strong>{money(managementSummary.outstanding)}</strong><small>MMK</small></div></div>
@@ -1976,12 +2050,12 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
               <h3>Customer Balances</h3>
               <table><thead><tr><th>Customer</th><th>Township</th><th>Sale Man</th><th>Outstanding</th><th>No Payment Days</th><th>Last Payment</th></tr></thead><tbody>{[...reportLedgers].sort((a, b) => b.totalBalance - a.totalBalance).map((ledger) => <tr key={ledger.key}><td>{ledger.customerName}</td><td>{ledger.township}</td><td>{ledger.salesperson}</td><td>{money(ledger.totalBalance)}</td><td>{ledger.noPaymentDays}</td><td>{ledger.lastPaymentDate || "—"}</td></tr>)}</tbody></table>
             </div>
-            </> : <div className="sale-voucher-report-panel" id="sale-voucher-report">
+            </> : managementReportView === "sale-vouchers" ? <div className="sale-voucher-report-panel" id="sale-voucher-report">
               <div className="sale-voucher-report-tools"><label><Search size={17} /><input value={voucherReportQuery} onChange={(event) => setVoucherReportQuery(event.target.value)} placeholder="Customer / Voucher No. / Sale Man ရှာရန်" /></label>{voucherReportQuery && <button onClick={() => setVoucherReportQuery("")}><X size={15} />Clear Search</button>}<span>ရက်စွဲကို Sale Voucher Update Date ဖြင့်တွက်ထားသည်</span></div>
               <div className="management-filter-note"><span>{managementFilterSummary}</span><b>{saleVoucherSummary.count} Vouchers • {saleVoucherSummary.customers} Customers</b></div>
               <div className="sale-voucher-kpis"><div><span>Gross Sale VR</span><strong>{money(saleVoucherSummary.gross)}</strong><small>MMK</small></div><div className="deduction"><span>Return / Adjustment</span><strong>{money(saleVoucherSummary.returns)}</strong><small>MMK</small></div><div><span>Net Sale VR</span><strong>{money(saleVoucherSummary.net)}</strong><small>MMK</small></div><div><span>Payment</span><strong>{money(saleVoucherSummary.payment)}</strong><small>MMK</small></div><div className="outstanding"><span>Current Outstanding</span><strong>{money(saleVoucherSummary.outstanding)}</strong><small>MMK</small></div><div><span>Average Voucher</span><strong>{money(saleVoucherSummary.average)}</strong><small>MMK</small></div></div>
               <div className="sale-voucher-table-wrap"><table className="sale-voucher-table"><thead><tr><th>Sale VR Date</th><th>Voucher No.</th><th>Customer</th><th>Sale Team / Man</th><th>Route</th><th>Gross VR</th><th>Return / Adjustment</th><th>Net Sale VR</th><th>Payment</th><th>Order Outstanding</th><th>Current Outstanding</th><th>Delivery / Payment</th></tr></thead><tbody>{saleVoucherOrders.length === 0 ? <tr><td colSpan={12}>ရွေးထားသော Filter အတွက် Sale Voucher မရှိသေးပါ</td></tr> : saleVoucherOrders.map((order) => { const returnAmount = saleVoucherReturnByOrder.get(order.id) || 0; const people = assignedSalePeople(order).split(", "); const team = matchesSaleTeam(people, "A") && matchesSaleTeam(people, "B") ? "A + B" : matchesSaleTeam(people, "A") ? "A" : matchesSaleTeam(people, "B") ? "B" : "—"; const currentOutstanding = customerLedgerByKey.get(customerBalanceKey(order.customerName, order.township))?.totalBalance || 0; return <tr key={`voucher-report-${order.id}`}><td>{localDateKey(order.voucherUpdatedAt || order.saleApprovedAt || order.orderDate)}</td><td><b>{order.orderNo}</b><small>{order.voucherUpdatedBy || "—"}</small></td><td><b>{order.customerName}</b><small>{order.township}</small></td><td><b>Team {team}</b><small>{assignedSalePeople(order)}</small></td><td>{order.route || "—"}</td><td>{money(order.voucherAmount + returnAmount)}</td><td className="deduction">{returnAmount ? `− ${money(returnAmount)}` : "—"}</td><td><b>{money(order.voucherAmount)}</b></td><td>{money(order.paidAmount)}</td><td>{money(Math.max(0, voucherBalance(order)))}</td><td className="outstanding">{money(currentOutstanding)}</td><td><b>{statusLabel[order.dispatchStatus] || order.dispatchStatus}</b><small>{paymentLabel[order.paymentStatus] || order.paymentStatus}</small></td></tr>; })}</tbody></table></div>
-            </div>}
+            </div> : managementReportView === "historical-outstanding" ? <HistoricalOutstandingReport role={role} notify={notify} /> : <ProductCustomerCountReport isAdmin={isAdmin} notify={notify} />}
           </section>}
 
           {recentDeliveryEvidence.length > 0 && <section className="proof-dashboard-section">
@@ -1997,6 +2071,19 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
 
         {tab === "orders" && <>
           <OrderToolbar query={query} setQuery={setQuery} routeFilter={routeFilter} setRouteFilter={setRouteFilter} salesTeamFilter={salesTeamFilter} setSalesTeamFilter={setSalesTeamFilter} salespersonFilter={salespersonFilter} setSalespersonFilter={setSalespersonFilter} reload={async () => { await Promise.all([loadOrders(), loadFinanceOrders()]); }} />
+          <details className="delivery-customer-balance">
+            <summary><span><strong>Customers အလိုက် ပို့ရန်လက်ကျန်</strong><small>Delivery Pending + ပို့ရန်ကျန် + On the Way</small></span><b>{deliveryCustomerBalances.length} Customers</b></summary>
+            <div className="delivery-customer-balance-table">
+              <div className="head"><span>Customer</span><span>Delivery Pending</span><span>ပို့ရန်ကျန်</span><span>On the Way</span><span>စုစုပေါင်း</span></div>
+              {deliveryCustomerBalances.length === 0 ? <div className="empty"><span>ရွေးထားသော Filter အတွက် ပို့ရန်လက်ကျန် Customer မရှိပါ</span></div> : deliveryCustomerBalances.map((row) => <div key={row.key}>
+                <span className="customer"><strong>{row.customerName}</strong><small>{row.township || "—"} • {row.route || "—"}</small></span>
+                <span className="quantity pending"><b>{row.deliveryPending}</b><small>{row.deliveryPendingOrders} Orders</small></span>
+                <span className="quantity ready"><b>{row.ready}</b><small>{row.readyOrders} Orders</small></span>
+                <span className="quantity on-way"><b>{row.onTheWay}</b><small>{row.onTheWayOrders} Orders</small></span>
+                <span className="quantity total"><b>{row.total}</b><small>{row.totalOrders} Orders</small><small className="package-types">{row.totalBoxes} ဘုံး • {row.totalBundles} ဆွဲ</small></span>
+              </div>)}
+            </div>
+          </details>
           <div className="delivery-workflow-note"><span>Delivery Pending List</span><i>→</i><span>ပို့ရန်ကျန်</span><i>→</i><span>On the Way</span><i>→</i><span>ပို့ပြီး</span></div>
           <div className="delivery-list-menu"><button className={deliveryView === "pending" ? "active" : ""} onClick={() => setDeliveryView("pending")}><Clock3 size={17} /><span>ပို့ရန်ကျန်</span><b>{pendingDeliveryOrders.length}</b></button><button className={deliveryView === "approval_pending" ? "active" : ""} onClick={() => setDeliveryView("approval_pending")}><ClipboardList size={17} /><span>Delivery Pending List</span><b>{approvalPendingDeliveryOrders.length}</b></button><button className={deliveryView === "on_the_way" ? "active" : ""} onClick={() => setDeliveryView("on_the_way")}><Truck size={17} /><span>On the Way</span><b>{onTheWayOrders.length}</b></button><button className={deliveryView === "delivered" ? "active" : ""} onClick={() => setDeliveryView("delivered")}><CheckCircle2 size={17} /><span>ပို့ပြီး</span><b>{deliveredOrders.length}</b></button></div>
           {deliveryView === "pending" && canDelivery && carLoadReadyOrders.length > 0 && <div className="car-load-actions"><label><input type="checkbox" checked={selectedDeliveryIds.length === carLoadReadyOrders.length} onChange={(event) => setSelectedDeliveryIds(event.target.checked ? carLoadReadyOrders.map((order) => order.id) : [])} /><span>Delivery Ready အားလုံးရွေးရန်</span></label><strong>{selectedDeliveryIds.length} Orders ရွေးထားသည်</strong><button disabled={deliveryBulkBusy || selectedDeliveryIds.length === 0} onClick={() => void markSelectedOnTheWay()}><Truck size={16} />{deliveryBulkBusy ? "ပြောင်းနေသည်…" : "ကားပေါ်တင်ပြီး • On the way"}</button></div>}
@@ -2653,7 +2740,7 @@ function WarehouseProductReport({ orders, period, notify }: { orders: Order[]; p
         if (item.pickedQuantity > 0 || item.fulfillmentStatus === "picked" || item.fulfillmentStatus === "shortage") categories.push("picked");
         if (item.checkedQuantity >= 0) categories.push("checked");
         if (processed && actualQty === 0) categories.push("stock_out");
-        if (item.substitutionStatus !== "none" && Boolean(item.substituteProductCode || item.substituteProductName)) categories.push("similar");
+        if (item.substitutionStatus === "confirmed" && Boolean(item.substituteProductCode || item.substituteProductName)) categories.push("similar");
         if (processed && actualQty !== item.quantity) categories.push("quantity_changed");
         if (categories.length === 0) continue;
         rows.push({
@@ -2892,11 +2979,11 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
     }
     const ordered = ["ordered", "ordered_company", "ordered_mglz"].includes(adminDraft.item.status);
     if (ordered && !window.confirm(`ဒီ Request က ${purchaseStatusLabel(purchaseStatusBucket(adminDraft.item.status))} ဖြစ်ပြီးပါပြီ။ ပြင်ဆင်မှုကို Purchase Team ထံ Notification ပို့ပါမည်။ ဆက်လုပ်မလား?`)) return;
-    if (adminDraft.action === "cancel" && !window.confirm(`${adminDraft.item.orderNo || "Customer Request"} မှ ${adminDraft.item.productName} ${adminDraft.item.quantity} ${adminDraft.item.unit} ကို Cancel Duplicate လုပ်မည်။ ဆက်လုပ်မလား?`)) return;
+    if (adminDraft.action === "cancel" && !window.confirm(`${adminDraft.item.orderNo || "Customer Request"} မှ ${adminDraft.item.productName} ${adminDraft.item.quantity} ${adminDraft.item.unit} Request ကို Active List မှ ဖယ်မည်။ Order/Stock history မဖျက်ပါ။ ဆက်လုပ်မလား?`)) return;
     setAdminSaving(true);
     try {
       const result = await onAdminAdjust(adminDraft.item, adminDraft.action, adminDraft.action === "edit" ? quantity : adminDraft.item.quantity, reason);
-      notify(adminDraft.action === "edit" ? `Quantity ${adminDraft.item.quantity} → ${quantity} ပြင်ပြီးပါပြီ${result.warning ? " • Purchase Team ကိုအသိပေးထားသည်" : ""}` : `Duplicate Purchase Request ကို Cancel လုပ်ပြီး Active စာရင်းမှဖယ်ပြီးပါပြီ${result.warning ? " • Purchase Team ကိုအသိပေးထားသည်" : ""}`);
+      notify(adminDraft.action === "edit" ? `Quantity ${adminDraft.item.quantity} → ${quantity} ပြင်ပြီးပါပြီ${result.warning ? " • Purchase Team ကိုအသိပေးထားသည်" : ""}` : `Purchase Request ကို Active စာရင်းမှဖယ်ပြီး Audit Log တွင်သိမ်းထားပါပြီ${result.warning ? " • Purchase Team ကိုအသိပေးထားသည်" : ""}`);
       setAdminDraft(null);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Purchase Request ပြင်မရပါ");
@@ -2921,6 +3008,8 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
     const hasDuplicateSources = [...customerSourceCounts.values()].some((count) => count > 1);
     const draftIsInGroup = Boolean(adminDraft && group.items.some((item) => item.id === adminDraft.item.id && item.sourceType === adminDraft.item.sourceType));
     const arrivalState = purchaseGroupArrivalState(group.items);
+    const customerCount6m = Math.max(0, ...group.items.map((item) => item.customerCount6m || 0));
+    const approvalMethods = [...new Set(group.items.map((item) => item.approvalMethod).filter(Boolean))];
     async function applyStatus(status: "ordered_company" | "ordered_mglz" | "stock_out" | "unavailable") {
       if (savingKey || pendingItems.length === 0) return;
       setSavingKey(group.key);
@@ -2929,14 +3018,14 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
     }
     return <article className={`purchase-product-row ${groupStatus} arrival-${arrivalState} ${isOpen ? "open" : ""} ${isSelected ? "selected" : ""}`} key={group.key}>
       <div className="purchase-product-line"><label className="purchase-product-select"><input aria-label={`${group.productName} ရွေးရန်`} type="checkbox" disabled={pendingItems.length === 0 || Boolean(savingKey)} checked={isSelected} onChange={(event) => setSelectedProducts((current) => ({ ...current, [group.key]: event.target.checked }))} /></label><button className="purchase-product-main" type="button" onClick={() => setOpenProduct(isOpen ? "" : group.key)} aria-expanded={isOpen}>
-        <span className="purchase-product-code">{group.productCode || "—"}</span><span className="purchase-product-name"><strong>{group.productName}</strong><small>{sourceCount} source {sourceCount === 1 ? "order" : "orders"}</small></span><b className="purchase-product-qty">{group.quantity}</b><span className="purchase-product-unit">{group.unit}</span><span className="purchase-status-stack"><span className={`purchase-product-status ${groupStatus}`}>{statusText}</span><PurchaseArrivalBadge state={arrivalState} /></span><ChevronRight className={isOpen ? "open" : ""} size={17} />
+        <span className="purchase-product-code">{group.productCode || "—"}</span><span className="purchase-product-name"><strong>{group.productName}</strong><small>{sourceCount} source {sourceCount === 1 ? "order" : "orders"} • Customer Count (6M): {customerCount6m}</small></span><b className="purchase-product-qty">{group.quantity}</b><span className="purchase-product-unit">{group.unit}</span><span className="purchase-status-stack"><span className={`purchase-product-status ${groupStatus}`}>{statusText}</span><PurchaseArrivalBadge state={arrivalState} /></span><ChevronRight className={isOpen ? "open" : ""} size={17} />
       </button></div>
-      {isOpen && <div className="purchase-product-detail"><PurchaseArrivalSummary items={group.items} state={arrivalState} /><div className="purchase-source-list"><strong>Related Orders / Customer Requests</strong>{hasDuplicateSources && <div className="purchase-duplicate-warning"><ShieldCheck size={15} /><span><b>Duplicate ဖြစ်နိုင်သော Source Requests ရှိသည်</b><small>Customer တူ၊ Product တူသော Request ကို Admin မှ Quantity ပြင်နိုင်သည် သို့မဟုတ် Cancel Duplicate လုပ်နိုင်သည်</small></span></div>}{group.items.map((item) => {
+      {isOpen && <div className="purchase-product-detail"><div className="purchase-approval-summary"><ShieldCheck size={16} /><span><strong>Customer Count (6M): {customerCount6m}</strong><small>{approvalMethods.includes("auto_6m_customer_count") ? "Auto Approved • Salesman confirmation skipped" : approvalMethods.includes("salesman_confirmation") ? "Salesman Confirmed" : "Manual confirmation / legacy record"}</small></span></div><PurchaseArrivalSummary items={group.items} state={arrivalState} /><div className="purchase-source-list"><strong>Related Orders / Customer Requests</strong>{hasDuplicateSources && <div className="purchase-duplicate-warning"><ShieldCheck size={15} /><span><b>Duplicate ဖြစ်နိုင်သော Source Requests ရှိသည်</b><small>Customer တူ၊ Product တူသော Request ကို Admin မှ Quantity ပြင်နိုင်သည် သို့မဟုတ် Delete လုပ်နိုင်သည်</small></span></div>}{group.items.map((item) => {
         const customerKey = `${item.customerName.trim().toLocaleLowerCase()}|||${item.township.trim().toLocaleLowerCase()}`;
         const isDuplicate = (customerSourceCounts.get(customerKey) || 0) > 1;
         const itemArrivalState = item.arrivalStatus || "none";
-        return <div className={`purchase-source-row ${isDuplicate ? "possible-duplicate" : ""}`} key={`${item.sourceType}-${item.id}`}><span><b>{item.orderNo || "Customer Request"}</b><small>{item.customerName} • {item.township}{item.salesperson ? ` • ${item.salesperson}` : ""}</small></span><div className="purchase-source-admin"><b>{item.quantity} {item.unit || group.unit} • {purchaseStatusLabel(purchaseStatusBucket(item.status))}<PurchaseArrivalBadge state={itemArrivalState} /></b>{isDuplicate && <em>Duplicate?</em>}{isAdmin && <span className="purchase-source-admin-actions"><button type="button" disabled={adminSaving} onClick={() => setAdminDraft({ item, action: "edit", quantity: String(item.quantity), reason: "Wrong Quantity" })}><Pencil size={12} />Edit Qty</button><button type="button" disabled={adminSaving} onClick={() => setAdminDraft({ item, action: "cancel", quantity: String(item.quantity), reason: "Duplicate Request" })}><Trash2 size={12} />Cancel Duplicate</button>{itemArrivalState !== "none" && <button type="button" className="arrival-reject" disabled={adminSaving} onClick={() => { const reason = window.prompt("Arrival Matching Reject Reason", "Incorrect arrival match"); if (reason?.trim()) void onRejectArrival(item, reason.trim()).then(() => notify("Arrival Matching ကို Reject လုပ်ပြီး Audit Log တွင်သိမ်းထားပါပြီ")).catch((error) => notify(error instanceof Error ? error.message : "Arrival Reject မလုပ်နိုင်ပါ")); }}><X size={12} />Arrival Reject</button>}</span>}</div></div>;
-      })}</div>{isAdmin && draftIsInGroup && adminDraft && <div className={`purchase-admin-adjustment ${adminDraft.action}`}><div className="purchase-admin-adjustment-head"><ShieldCheck size={16} /><span><strong>{adminDraft.action === "edit" ? "Admin — Purchase Quantity Edit" : "Admin — Cancel Duplicate Request"}</strong><small>{adminDraft.item.orderNo || "Customer Request"} • {adminDraft.item.customerName} • {adminDraft.item.productName}</small></span></div>{["ordered", "ordered_company", "ordered_mglz"].includes(adminDraft.item.status) && <p className="purchase-admin-ordered-warning">ဒီ Request က မှာပြီးသားဖြစ်သောကြောင့် Save လုပ်ပါက Purchase Team ကို Notification ပို့ပါမည်။</p>}{adminDraft.action === "edit" && <label><span>New Quantity</span><input type="number" inputMode="numeric" min="1" step="1" value={adminDraft.quantity} onChange={(event) => setAdminDraft({ ...adminDraft, quantity: event.target.value })} /></label>}<label><span>Reason *</span><input list="purchase-admin-reasons" value={adminDraft.reason} onChange={(event) => setAdminDraft({ ...adminDraft, reason: event.target.value })} placeholder="Reason ရွေးရန် သို့မဟုတ် ရေးရန်" /></label><datalist id="purchase-admin-reasons"><option value="Duplicate Request" /><option value="Wrong Quantity" /><option value="Customer Changed Quantity" /><option value="Already Purchased" /><option value="Other" /></datalist><div className="purchase-admin-adjustment-actions"><button type="button" className="cancel" disabled={adminSaving} onClick={() => setAdminDraft(null)}>မလုပ်တော့ပါ</button><button type="button" className={adminDraft.action === "cancel" ? "danger" : "save"} disabled={adminSaving} onClick={() => void submitAdminAdjustment()}>{adminSaving ? "သိမ်းနေသည်…" : adminDraft.action === "edit" ? "Quantity ပြင်မည်" : "Cancel Duplicate"}</button></div><small className="purchase-admin-audit-note">Before / After၊ Edited By၊ Date/Time နှင့် Reason ကို Audit Log တွင်သိမ်းပါမည်။</small></div>}<label className="purchase-supplier"><span>Supplier Name (Optional)</span><input value={supplierName} onChange={(event) => setSupplierDrafts((current) => ({ ...current, [group.key]: event.target.value }))} placeholder="သိရှိပါက Supplier ထည့်ရန်" /></label>{pendingItems.length > 0 ? <><small className="purchase-supplier-help">Pending source {pendingItems.length} ခုကို တစ်ခါတည်း Update လုပ်မည်</small><div className="purchase-actions purchase-actions-three"><button disabled={savingKey === group.key} onClick={() => void applyStatus("ordered_company")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မှာပြီး Company"}</button><button className="mglz" disabled={savingKey === group.key} onClick={() => void applyStatus("ordered_mglz")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မှာပြီး MGLZ"}</button><button className="stock-out" disabled={savingKey === group.key} onClick={() => void applyStatus("stock_out")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "ပစ္စည်းပြတ်"}</button><button className="unavailable" disabled={savingKey === group.key} onClick={() => void applyStatus("unavailable")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မရပါ"}</button></div></> : <small className="purchase-product-finished">ဒီ Product အတွက် Pending source မရှိတော့ပါ</small>}</div>}
+        return <div className={`purchase-source-row ${isDuplicate ? "possible-duplicate" : ""}`} key={`${item.sourceType}-${item.id}`}><span><b>{item.orderNo || "Customer Request"}</b><small>{item.customerName} • {item.township}{item.salesperson ? ` • ${item.salesperson}` : ""} • Count 6M: {item.customerCount6m || 0}</small></span><div className="purchase-source-admin"><b>{item.quantity} {item.unit || group.unit} • {purchaseStatusLabel(purchaseStatusBucket(item.status))}<PurchaseArrivalBadge state={itemArrivalState} /></b>{isDuplicate && <em>Duplicate?</em>}{isAdmin && <span className="purchase-source-admin-actions"><button type="button" disabled={adminSaving} onClick={() => setAdminDraft({ item, action: "edit", quantity: String(item.quantity), reason: "Wrong Quantity" })}><Pencil size={12} />Edit Qty</button><button type="button" disabled={adminSaving} onClick={() => setAdminDraft({ item, action: "cancel", quantity: String(item.quantity), reason: "Request Deleted" })}><Trash2 size={12} />Delete Request</button>{itemArrivalState !== "none" && <button type="button" className="arrival-reject" disabled={adminSaving} onClick={() => { const reason = window.prompt("Arrival Matching Reject Reason", "Incorrect arrival match"); if (reason?.trim()) void onRejectArrival(item, reason.trim()).then(() => notify("Arrival Matching ကို Reject လုပ်ပြီး Audit Log တွင်သိမ်းထားပါပြီ")).catch((error) => notify(error instanceof Error ? error.message : "Arrival Reject မလုပ်နိုင်ပါ")); }}><X size={12} />Arrival Reject</button>}</span>}</div></div>;
+      })}</div>{isAdmin && draftIsInGroup && adminDraft && <div className={`purchase-admin-adjustment ${adminDraft.action}`}><div className="purchase-admin-adjustment-head"><ShieldCheck size={16} /><span><strong>{adminDraft.action === "edit" ? "Admin — Purchase Quantity Edit" : "Admin — Delete Purchase Request"}</strong><small>{adminDraft.item.orderNo || "Customer Request"} • {adminDraft.item.customerName} • {adminDraft.item.productName}</small></span></div>{["ordered", "ordered_company", "ordered_mglz"].includes(adminDraft.item.status) && <p className="purchase-admin-ordered-warning">ဒီ Request က မှာပြီးသားဖြစ်သောကြောင့် Save လုပ်ပါက Purchase Team ကို Notification ပို့ပါမည်။</p>}{adminDraft.action === "edit" && <label><span>New Quantity</span><input type="number" inputMode="numeric" min="1" step="1" value={adminDraft.quantity} onChange={(event) => setAdminDraft({ ...adminDraft, quantity: event.target.value })} /></label>}<label><span>Reason *</span><input list="purchase-admin-reasons" value={adminDraft.reason} onChange={(event) => setAdminDraft({ ...adminDraft, reason: event.target.value })} placeholder="Reason ရွေးရန် သို့မဟုတ် ရေးရန်" /></label><datalist id="purchase-admin-reasons"><option value="Request Deleted" /><option value="Duplicate Request" /><option value="Wrong Quantity" /><option value="Customer Changed Quantity" /><option value="Already Purchased" /><option value="Other" /></datalist><div className="purchase-admin-adjustment-actions"><button type="button" className="cancel" disabled={adminSaving} onClick={() => setAdminDraft(null)}>မလုပ်တော့ပါ</button><button type="button" className={adminDraft.action === "cancel" ? "danger" : "save"} disabled={adminSaving} onClick={() => void submitAdminAdjustment()}>{adminSaving ? "သိမ်းနေသည်…" : adminDraft.action === "edit" ? "Quantity ပြင်မည်" : "Request ဖျက်မည်"}</button></div><small className="purchase-admin-audit-note">Before / After၊ Edited By၊ Date/Time နှင့် Reason ကို Audit Log တွင်သိမ်းပါမည်။ Delete လုပ်ပါက Order/Stock history မဖျက်ပါ။</small></div>}<label className="purchase-supplier"><span>Supplier Name (Optional)</span><input value={supplierName} onChange={(event) => setSupplierDrafts((current) => ({ ...current, [group.key]: event.target.value }))} placeholder="သိရှိပါက Supplier ထည့်ရန်" /></label>{pendingItems.length > 0 ? <><small className="purchase-supplier-help">Pending source {pendingItems.length} ခုကို တစ်ခါတည်း Update လုပ်မည်</small><div className="purchase-actions purchase-actions-three"><button disabled={savingKey === group.key} onClick={() => void applyStatus("ordered_company")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မှာပြီး Company"}</button><button className="mglz" disabled={savingKey === group.key} onClick={() => void applyStatus("ordered_mglz")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မှာပြီး MGLZ"}</button><button className="stock-out" disabled={savingKey === group.key} onClick={() => void applyStatus("stock_out")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "ပစ္စည်းပြတ်"}</button><button className="unavailable" disabled={savingKey === group.key} onClick={() => void applyStatus("unavailable")}>{savingKey === group.key ? "သိမ်းနေသည်…" : "မရပါ"}</button></div></> : <small className="purchase-product-finished">ဒီ Product အတွက် Pending source မရှိတော့ပါ</small>}</div>}
     </article>;
   }
 
@@ -3027,11 +3116,12 @@ function SalePurchaseStatus({ requests, loading }: { requests: PurchaseRequest[]
       const groupStatus = group.items.some((item) => purchaseStatusBucket(item.status) === "pending") ? "pending" : orderedCompanyCount === group.items.length ? "ordered_company" : orderedMglzCount === group.items.length ? "ordered_mglz" : group.items.every((item) => purchaseStatusBucket(item.status) === "stock_out") ? "stock_out" : unavailableCount === group.items.length ? "unavailable" : "mixed";
       const groupStatusText = groupStatus === "mixed" ? "Mixed" : purchaseStatusLabel(groupStatus);
       const sourceCount = new Set(group.items.map((item) => item.orderId > 0 ? `order-${item.orderId}` : `${item.sourceType}-${item.id}`)).size;
+      const customerCount6m = Math.max(0, ...group.items.map((item) => item.customerCount6m || 0));
       const arrivalState = purchaseGroupArrivalState(group.items);
       const isOpen = openProduct === group.key;
       return <article className={`purchase-product-row ${groupStatus} arrival-${arrivalState} ${isOpen ? "open" : ""}`} key={group.key}>
         <button className="purchase-product-main" type="button" onClick={() => setOpenProduct(isOpen ? "" : group.key)} aria-expanded={isOpen}>
-          <span className="purchase-product-code">{group.productCode || "—"}</span><span className="purchase-product-name"><strong>{group.productName}</strong><small>{sourceCount} source {sourceCount === 1 ? "order" : "orders"} • နှိပ်၍အသေးစိတ်ကြည့်ရန်</small></span><b className="purchase-product-qty">{group.quantity}</b><span className="purchase-product-unit">{group.unit}</span><span className="purchase-status-stack"><span className={`purchase-product-status ${groupStatus}`}>{groupStatusText}</span><PurchaseArrivalBadge state={arrivalState} /></span><ChevronRight className={isOpen ? "open" : ""} size={17} />
+          <span className="purchase-product-code">{group.productCode || "—"}</span><span className="purchase-product-name"><strong>{group.productName}</strong><small>Customer Count (6M): {customerCount6m} • {sourceCount} source {sourceCount === 1 ? "order" : "orders"} • နှိပ်၍အသေးစိတ်ကြည့်ရန်</small></span><b className="purchase-product-qty">{group.quantity}</b><span className="purchase-product-unit">{group.unit}</span><span className="purchase-status-stack"><span className={`purchase-product-status ${groupStatus}`}>{groupStatusText}</span><PurchaseArrivalBadge state={arrivalState} /></span><ChevronRight className={isOpen ? "open" : ""} size={17} />
         </button>
         {isOpen && <div className="purchase-product-detail sale-purchase-detail"><PurchaseArrivalSummary items={group.items} state={arrivalState} /><div className="purchase-source-list"><strong>Related Orders / Customers</strong>{group.items.map((item) => <div key={`${item.sourceType}-${item.id}`}><span><b>{item.orderNo || "Customer Request"}</b><small>{item.customerName} • {item.township}{item.salesperson ? ` • ${item.salesperson}` : ""}{item.route ? ` • ${item.route}` : ""}</small></span><b>{item.quantity} {item.unit || group.unit} • {purchaseStatusLabel(purchaseStatusBucket(item.status))}<PurchaseArrivalBadge state={item.arrivalStatus || "none"} /></b></div>)}</div>{group.items.some((item) => item.supplierName) && <p className="sale-purchase-supplier"><ShoppingCart size={15} />Supplier: <b>{[...new Set(group.items.map((item) => item.supplierName).filter(Boolean))].join(", ")}</b></p>}</div>}
       </article>;
@@ -3493,7 +3583,7 @@ function OrderDetail({ order, role, products, customerDirectory, onClose, onPatc
   const [voucherEditing, setVoucherEditing] = useState(false);
   const voucherDraftDirtyRef = useRef(false);
   const voucherDraftOrderIdRef = useRef(order.id);
-  const [toBuyQtyMap, setToBuyQtyMap] = useState<Record<number, string>>(() => Object.fromEntries((order.orderItems || []).filter((item) => item.shortageQuantity > 0).map((item) => [item.id, String(item.shortageQuantity)])));
+  const [toBuyQtyMap, setToBuyQtyMap] = useState<Record<number, string>>(() => Object.fromEntries((order.orderItems || []).filter((item) => remainingToBuyQuantity(item) > 0).map((item) => [item.id, String(remainingToBuyQuantity(item))])));
   const toBuyQtyDirtyRef = useRef(false);
   const toBuyQtyOrderIdRef = useRef(order.id);
   const [deliveredBoxes, setDeliveredBoxes] = useState(String(order.deliveredBoxes));
@@ -3584,7 +3674,7 @@ function OrderDetail({ order, role, products, customerDirectory, onClose, onPatc
   useEffect(() => {
     const orderChanged = toBuyQtyOrderIdRef.current !== order.id;
     if (orderChanged || !toBuyQtyDirtyRef.current) {
-      setToBuyQtyMap(Object.fromEntries((order.orderItems || []).filter((item) => item.shortageQuantity > 0).map((item) => [item.id, String(item.shortageQuantity)])));
+      setToBuyQtyMap(Object.fromEntries((order.orderItems || []).filter((item) => remainingToBuyQuantity(item) > 0).map((item) => [item.id, String(remainingToBuyQuantity(item))])));
       toBuyQtyDirtyRef.current = false;
     }
     toBuyQtyOrderIdRef.current = order.id;
@@ -3656,7 +3746,9 @@ function OrderDetail({ order, role, products, customerDirectory, onClose, onPatc
   const availableReturnBoxes = Math.max(0, order.deliveredBoxes - warehouseReturnTotal.boxes);
   const availableReturnBundles = Math.max(0, order.deliveredBundles - warehouseReturnTotal.bundles);
   const voucherTotal = order.warehouseBatches.reduce((sum, batch) => sum + Math.max(0, Number(voucherAmounts[batch.sequence] || 0)), 0);
-  const toBuyItems = (order.orderItems || []).filter((item) => item.shortageQuantity > 0);
+  const allToBuyItems = (order.orderItems || []).filter((item) => remainingToBuyQuantity(item) > 0);
+  const autoApprovedToBuyItems = allToBuyItems.filter((item) => item.purchaseAutoApprovalEligible);
+  const toBuyItems = allToBuyItems.filter((item) => !item.purchaseAutoApprovalEligible);
   const reviewItemsEditable = order.warehouseStatus === "finished" && order.dispatchStatus !== "returned" && (role === "admin" || (role === "warehouse" && !order.saleApproved && !["out_for_delivery", "partial", "delivered"].includes(order.dispatchStatus)));
   const canEditRouteSalesperson = canSale && (
     (!order.saleApproved && !["out_for_delivery", "partial", "delivered", "returned"].includes(order.dispatchStatus))
@@ -3757,7 +3849,9 @@ function OrderDetail({ order, role, products, customerDirectory, onClose, onPatc
       if (!response.ok) throw new Error(data.error || "Purchase Request ပို့မရပါ");
       (data.requests || [data.request]).filter(Boolean).forEach((request: PurchaseRequest) => onPurchaseCreated(request));
       setPurchaseForm((current) => ({ ...current, bulkText: "", note: "" }));
-      notify(`Purchase Team သို့ ပစ္စည်း ${parsedPurchaseItems.items.length} မျိုး ပို့ပြီးပါပြီ`);
+      const createdCount = (data.requests || [data.request]).filter(Boolean).length;
+      const skippedCount = Number(data.skippedResolvedBySimilarProduct) || 0;
+      notify(`Purchase Team သို့ ပစ္စည်း ${createdCount} မျိုး ပို့ပြီးပါပြီ${skippedCount > 0 ? ` • Similar Product ဖြင့်ဖြေရှင်းပြီး ${skippedCount} မျိုး မပို့ပါ` : ""}`);
     } catch (error) { notify(error instanceof Error ? error.message : "Purchase Request ပို့မရပါ"); }
     finally { setPurchaseSaving(false); }
   }
@@ -3973,9 +4067,10 @@ function OrderDetail({ order, role, products, customerDirectory, onClose, onPatc
       <h3>Salesman Review • Delivery Approval</h3>
       {order.warehouseStatus !== "finished" ? <div className="locked-note"><Clock3 />Warehouse Picker နှင့် Checker ပြီးဆုံးမှ Review လုပ်နိုင်ပါမယ်။</div> : order.saleApproved ? <><div className="approved-note"><CheckCircle2 />Products Reviewed • Delivery Approved<br /><small>{order.saleApprovedBy}</small></div>{order.dispatchStatus === "delivered" && role !== "admin" ? <div className="locked-note"><Clock3 />Delivered ဖြစ်ပြီးသော Order ၏ Sale VR Amount ကို Admin သာ ပြင်နိုင်ပါသည်။</div> : voucherEditing ? <div className="voucher-edit-panel"><p className="section-help">Sale Team သည် Delivered မဖြစ်ခင်အထိ၊ Admin သည် Delivered ဖြစ်ပြီးနောက်ပါ Sale VR Amount ကို ပြင်နိုင်ပါသည်။ ပြင်ဆင်မှုကြောင့် Delivery Approved Status မပျက်ပါ။ Audit Log မှတ်တမ်းတင်ပြီး Finance နှင့် Delivery ကို အသိပေးပါမည်။</p>{voucherAmountFields}<div className="voucher-edit-actions"><button type="button" className="cancel" disabled={busy} onClick={() => { voucherDraftDirtyRef.current = false; setVoucherAmount(order.voucherAmount ? String(order.voucherAmount) : ""); setVoucherAmounts(makeVoucherDrafts(order)); setVoucherEditing(false); }}>မပြင်တော့ပါ</button><button type="button" disabled={busy} onClick={() => void run(order.warehouseBatches.length > 1 ? { action: "voucher_edit", voucherAmounts: order.warehouseBatches.map((batch) => ({ sequence: batch.sequence, amount: voucherAmounts[batch.sequence] ?? "" })) } : { action: "voucher_edit", voucherAmount }, "Sale VR Amount ပြင်ပြီးပါပြီ")}>{busy ? "သိမ်းနေသည်…" : "Sale VR Amount သိမ်းမည်"}</button></div></div> : canEditSaleVoucher && <button type="button" className="salesman-review-approve-button" onClick={() => setVoucherEditing(true)}><Pencil size={17} />Sale VR Amount ပြင်မည်</button>}</> : <>
         <p className="section-help">အောက်ပါ Product Table ကိုစစ်ပါ။ အဝါရောင်သည် Quantity ပြောင်းထားသောပစ္စည်း၊ အနီရောင်သည် Unavailable ပစ္စည်း ဖြစ်သည်။ Sale Voucher Amount ဖြည့်ပြီး တစ်ခါတည်း Approve for Delivery လုပ်ပါ။</p>
-        {toBuyItems.length > 0 && <div className="salesman-to-buy-panel"><div className="salesman-to-buy-head"><ShoppingCart size={17} /><span><strong>To Buy Review</strong><small>Stock Out / Unavailable Quantity ကို ပြင်ပြီး Delivery Approval နှင့်အတူ Purchase Team သို့ အတည်ပြုပို့ပါမည်။ Qty 0 သည် မဝယ်ရန်ဖြစ်သည်။ Detail ဖွင့်ထားစဉ် Auto Refresh ကို Pause လုပ်ထားပါသည်။</small></span><b>{toBuyItems.length}</b></div><div className="salesman-to-buy-list">{toBuyItems.map((item) => { const actual = item.checkedQuantity >= 0 ? item.checkedQuantity : item.pickedQuantity; return <label key={`to-buy-${item.id}`}><span><strong>{item.originalDescription}</strong><small>{item.originalProductCode || "No Code"} • Ordered {item.quantity} • Actual {actual} {displayUnit(item.originalUnit)}</small></span><span><small>To Buy Qty</small><input type="number" inputMode="numeric" min="0" value={toBuyQtyMap[item.id] ?? String(item.shortageQuantity)} onChange={(event) => { toBuyQtyDirtyRef.current = true; setToBuyQtyMap((current) => ({ ...current, [item.id]: event.target.value })); }} /></span></label>; })}</div></div>}
+        {autoApprovedToBuyItems.length > 0 && <div className="purchase-auto-approved-note"><CheckCircle2 size={18} /><span><strong>{autoApprovedToBuyItems.length} Products — Purchase Auto Approved</strong><small>Customer Count (6M) ≥ 5 ဖြစ်၍ Salesman confirmation မလိုဘဲ Purchase UI — ဝယ်ရန်သို့ တိုက်ရိုက်ပို့ထားသည်။</small></span></div>}
+        {toBuyItems.length > 0 && <div className="salesman-to-buy-panel"><div className="salesman-to-buy-head"><ShoppingCart size={17} /><span><strong>To Buy Review</strong><small>Customer Count (6M) 5 အောက် သို့မဟုတ် Historical Data မပြည့်စုံသော Product များကိုသာ Salesman Confirm လုပ်ရန်ပြထားသည်။</small></span><b>{toBuyItems.length}</b></div><div className="salesman-to-buy-list">{toBuyItems.map((item) => { const actual = item.checkedQuantity >= 0 ? item.checkedQuantity : item.pickedQuantity; const similarQuantity = item.substitutionStatus === "confirmed" ? item.substituteQuantity : 0; const remainingQuantity = remainingToBuyQuantity(item); return <label key={`to-buy-${item.id}`}><span><strong>{item.originalDescription}</strong><small>{item.originalProductCode || "No Code"} • Customer Count (6M): {item.customerCount6m || 0}{item.customerCountHistoryComplete ? "" : " • History incomplete"} • Ordered {item.quantity} • Original Actual {actual}{similarQuantity > 0 ? ` • Similar ${similarQuantity}` : ""} {displayUnit(item.originalUnit)}</small></span><span><small>To Buy Qty</small><input type="number" inputMode="numeric" min="0" max={remainingQuantity} value={toBuyQtyMap[item.id] ?? String(remainingQuantity)} onChange={(event) => { toBuyQtyDirtyRef.current = true; setToBuyQtyMap((current) => ({ ...current, [item.id]: event.target.value })); }} /></span></label>; })}</div></div>}
         {voucherAmountFields}
-        <button className="salesman-review-approve-button" disabled={busy} onClick={() => void run(order.warehouseBatches.length > 1 ? { action: "salesman_review_approve", voucherAmounts: order.warehouseBatches.map((batch) => ({ sequence: batch.sequence, amount: voucherAmounts[batch.sequence] ?? "" })), toBuyItems: toBuyItems.map((item) => ({ itemId: item.id, quantity: toBuyQtyMap[item.id] ?? item.shortageQuantity })) } : { action: "salesman_review_approve", voucherAmount, toBuyItems: toBuyItems.map((item) => ({ itemId: item.id, quantity: toBuyQtyMap[item.id] ?? item.shortageQuantity })) }, "Products Review ပြီး • To Buy Approved • Delivery Approved ဖြစ်ပါပြီ")}><CheckCircle2 />Review ပြီး • Approve for Delivery</button>
+        <button className="salesman-review-approve-button" disabled={busy} onClick={() => void run(order.warehouseBatches.length > 1 ? { action: "salesman_review_approve", voucherAmounts: order.warehouseBatches.map((batch) => ({ sequence: batch.sequence, amount: voucherAmounts[batch.sequence] ?? "" })), toBuyItems: toBuyItems.map((item) => ({ itemId: item.id, quantity: toBuyQtyMap[item.id] ?? remainingToBuyQuantity(item) })) } : { action: "salesman_review_approve", voucherAmount, toBuyItems: toBuyItems.map((item) => ({ itemId: item.id, quantity: toBuyQtyMap[item.id] ?? remainingToBuyQuantity(item) })) }, "Products Review ပြီး • To Buy Approved • Delivery Approved ဖြစ်ပါပြီ")}><CheckCircle2 />Review ပြီး • Approve for Delivery</button>
       </>}
     </div>}
 

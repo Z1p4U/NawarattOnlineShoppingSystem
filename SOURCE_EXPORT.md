@@ -1,10 +1,8 @@
 # Nawaratt System — Complete Source Export
 
-Exported from the currently deployed Nawaratt Site source repository.
+Desktop source release supplied as `Nawaratt_v214_Source.zip`.
 
-- Site version at export: **197**
-- Source commit: `3d548be7ea01549365947333817efcc1f2ce3d6f`
-- Source commit date: 2026-11-20 07:53:42 UTC
+- Site version at export: **214**
 - Framework: Vinext / React / TypeScript
 - Runtime: Cloudflare Workers
 - Database: Cloudflare D1 with Drizzle ORM
@@ -39,23 +37,23 @@ Requirements:
 - Node.js 22.13 or newer
 - pnpm 11.25.0
 
-Install and run:
+On this Mac, the restored local database is under `.wrangler/state`. Start the built system from this project directory:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm run dev
+export PATH="/usr/local/bin:$PATH"
+npm start -- --port 8787
 ```
 
-Build:
+Open http://127.0.0.1:8787. Press Ctrl+C to stop the server. The local database persists between runs.
+
+For a fresh checkout, install the pinned dependencies and build:
 
 ```bash
-pnpm run build
+corepack pnpm install --frozen-lockfile
+npm run build
 ```
 
-The application requires Cloudflare D1 and R2 bindings declared in
-`.openai/hosting.json`. A new environment must apply the SQL migrations in
-`drizzle/` in numerical order and configure its own authentication and runtime
-secrets.
+Rebuild after source changes. A fresh checkout also needs its own D1 database restore. The Desktop restoration used `Nawaratt_Full_DB_Backup_20261129_204518_UTC.json`; Git excludes the local database. The v214 source declares the D1 and R2 bindings in `.openai/hosting.json`.
 
 ## Important
 

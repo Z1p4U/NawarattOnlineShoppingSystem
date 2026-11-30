@@ -449,6 +449,12 @@ export const purchaseRequests = sqliteTable(
     requestedAt: text("requested_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedBy: text("updated_by").notNull().default(""),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    customerCount6m: integer("customer_count_6m").notNull().default(0),
+    customerCountAsOf: text("customer_count_as_of").notNull().default(""),
+    customerCountHistoryComplete: integer("customer_count_history_complete", { mode: "boolean" }).notNull().default(false),
+    approvalMethod: text("approval_method").notNull().default("legacy"),
+    approvalTimestamp: text("approval_timestamp").notNull().default(""),
+    approvalReason: text("approval_reason").notNull().default(""),
   },
   (table) => [
     index("purchase_requests_order_idx").on(table.orderId),
@@ -481,12 +487,64 @@ export const customerPurchaseRequests = sqliteTable(
     requestedAt: text("requested_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedBy: text("updated_by").notNull().default(""),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    customerCount6m: integer("customer_count_6m").notNull().default(0),
+    customerCountAsOf: text("customer_count_as_of").notNull().default(""),
+    customerCountHistoryComplete: integer("customer_count_history_complete", { mode: "boolean" }).notNull().default(false),
+    approvalMethod: text("approval_method").notNull().default("legacy"),
+    approvalTimestamp: text("approval_timestamp").notNull().default(""),
+    approvalReason: text("approval_reason").notNull().default(""),
   },
   (table) => [
     index("customer_purchase_requests_date_idx").on(table.requestDate),
     index("customer_purchase_requests_status_idx").on(table.status),
     index("customer_purchase_requests_customer_product_idx").on(table.customerKey, table.productCode, table.status),
     uniqueIndex("customer_purchase_requests_processing_key_unique").on(table.processingKey),
+  ],
+);
+
+export const productCustomerCountRuns = sqliteTable(
+  "product_customer_count_runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    asOfDate: text("as_of_date").notNull(),
+    windowStart: text("window_start").notNull(),
+    windowEnd: text("window_end").notNull(),
+    sourceStartDate: text("source_start_date").notNull().default(""),
+    sourceEndDate: text("source_end_date").notNull().default(""),
+    historyComplete: integer("history_complete", { mode: "boolean" }).notNull().default(false),
+    productCount: integer("product_count").notNull().default(0),
+    status: text("status").notNull().default("processing"),
+    triggeredBy: text("triggered_by").notNull().default("System"),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    completedAt: text("completed_at").notNull().default(""),
+  },
+  (table) => [
+    index("product_customer_count_runs_active_idx").on(table.isActive, table.createdAt),
+    index("product_customer_count_runs_date_idx").on(table.asOfDate, table.status),
+  ],
+);
+
+export const productCustomerCounts6m = sqliteTable(
+  "product_customer_counts_6m",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id").notNull(),
+    productCode: text("product_code").notNull(),
+    productName: text("product_name").notNull(),
+    uniqueCustomerCount: integer("unique_customer_count").notNull().default(0),
+    sourceOrderCount: integer("source_order_count").notNull().default(0),
+    lastSaleDate: text("last_sale_date").notNull().default(""),
+    windowStart: text("window_start").notNull(),
+    windowEnd: text("window_end").notNull(),
+    historyComplete: integer("history_complete", { mode: "boolean" }).notNull().default(false),
+    autoApprovalEligible: integer("auto_approval_eligible", { mode: "boolean" }).notNull().default(false),
+    refreshedAt: text("refreshed_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("product_customer_counts_run_code_unique").on(table.runId, table.productCode),
+    index("product_customer_counts_run_count_idx").on(table.runId, table.uniqueCustomerCount),
+    index("product_customer_counts_code_idx").on(table.productCode),
   ],
 );
 
@@ -852,6 +910,27 @@ export const balanceAdjustments = sqliteTable("balance_adjustments", {
   createdAt: text("created_at").notNull(),
 }, (table) => [index("balance_adjustments_customer_idx").on(table.customerKey), uniqueIndex("balance_adjustments_reversal_unique").on(table.reversalOf)]);
 
+export const dailyOutstandingSnapshots = sqliteTable("daily_outstanding_snapshots", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  snapshotDate: text("snapshot_date").notNull(),
+  customerKey: text("customer_key").notNull(),
+  customerName: text("customer_name").notNull(),
+  township: text("township").notNull().default(""),
+  salesperson: text("salesperson").notNull().default("Admin"),
+  route: text("route").notNull().default(""),
+  openingBalance: integer("opening_balance").notNull().default(0),
+  saleVrAmount: integer("sale_vr_amount").notNull().default(0),
+  paymentAmount: integer("payment_amount").notNull().default(0),
+  adjustmentAmount: integer("adjustment_amount").notNull().default(0),
+  closingBalance: integer("closing_balance").notNull().default(0),
+  dataStatus: text("data_status").notNull().default("complete"),
+  calculatedAt: text("calculated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("daily_outstanding_snapshot_customer_date_unique").on(table.snapshotDate, table.customerKey),
+  index("daily_outstanding_snapshot_date_idx").on(table.snapshotDate),
+  index("daily_outstanding_snapshot_customer_idx").on(table.customerKey, table.snapshotDate),
+]);
+
 export const duplicateReviewDecisions = sqliteTable("duplicate_review_decisions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   entityType: text("entity_type").notNull(),
@@ -906,6 +985,8 @@ export const examCycles = sqliteTable("exam_cycles", {
   supplierFileName: text("supplier_file_name").notNull().default(""),
   inventoryFileName: text("inventory_file_name").notNull().default(""),
   priceCount: integer("price_count").notNull().default(0),
+  priceJuniorCount: integer("price_junior_count").notNull().default(0),
+  priceSeniorCount: integer("price_senior_count").notNull().default(0),
   supplierCount: integer("supplier_count").notNull().default(0),
   inventoryCount: integer("inventory_count").notNull().default(0),
   publishedBy: text("published_by").notNull().default(""),
@@ -925,11 +1006,31 @@ export const examQuestionPool = sqliteTable("exam_question_pool", {
   productKey: text("product_key").notNull(),
   productName: text("product_name").notNull(),
   payloadJson: text("payload_json").notNull(),
+  sourceSheet: text("source_sheet").notNull().default(""),
+  eligibleLevelsJson: text("eligible_levels_json").notNull().default("[]"),
   uploadedBy: text("uploaded_by").notNull(),
   uploadedAt: text("uploaded_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   uniqueIndex("exam_pool_cycle_section_product_unique").on(table.cycleId, table.section, table.productKey),
   index("exam_pool_cycle_section_idx").on(table.cycleId, table.section),
+]);
+
+export const examEmergencyUnlocks = sqliteTable("exam_emergency_unlocks", {
+  id: text("id").primaryKey(),
+  cycleId: text("cycle_id").notNull(),
+  adminEmail: text("admin_email").notNull(),
+  adminName: text("admin_name").notNull(),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("active"),
+  sectionsJson: text("sections_json").notNull().default("[]"),
+  expiresAt: text("expires_at").notNull(),
+  closedAt: text("closed_at").notNull().default(""),
+  closedBy: text("closed_by").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("exam_emergency_unlocks_cycle_status_idx").on(table.cycleId, table.status, table.expiresAt),
+  index("exam_emergency_unlocks_admin_idx").on(table.adminEmail, table.createdAt),
 ]);
 
 export const examAttempts = sqliteTable("exam_attempts", {

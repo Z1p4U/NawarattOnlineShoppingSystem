@@ -36,12 +36,12 @@ async function cutoverSnapshot(previousStartDate: string, targetDate: string) {
     db.select({ productCode: purchaseRequests.productCode, productName: purchaseRequests.productName, unit: purchaseRequests.unit, status: purchaseRequests.status })
       .from(purchaseRequests).innerJoin(orders, eq(purchaseRequests.orderId, orders.id)).where(and(
         gte(orders.orderDate, previousStartDate), lt(orders.orderDate, targetDate),
-        ne(purchaseRequests.status, "resolved_by_available_stock"), ne(purchaseRequests.status, "cancelled"),
+        ne(purchaseRequests.status, "resolved_by_available_stock"), ne(purchaseRequests.status, "resolved_by_similar_product"), ne(purchaseRequests.status, "cancelled"),
       )),
     db.select({ productCode: customerPurchaseRequests.productCode, productName: customerPurchaseRequests.productName, unit: customerPurchaseRequests.unit, status: customerPurchaseRequests.status })
       .from(customerPurchaseRequests).where(and(
         gte(customerPurchaseRequests.requestDate, previousStartDate), lt(customerPurchaseRequests.requestDate, targetDate),
-        ne(customerPurchaseRequests.status, "resolved_by_available_stock"), ne(customerPurchaseRequests.status, "cancelled"),
+        ne(customerPurchaseRequests.status, "resolved_by_available_stock"), ne(customerPurchaseRequests.status, "resolved_by_similar_product"), ne(customerPurchaseRequests.status, "cancelled"),
       )),
   ]);
   const rows = [...orderRows, ...customerRows].filter((row) => ACTIVE_STATUSES.includes(row.status));

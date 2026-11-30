@@ -157,8 +157,9 @@ export async function GET() {
       if (!latestByCustomer.has(key)) latestByCustomer.set(key, item);
     }
     const orderAmountById = new Map(orderRows.map((order) => [order.id, Math.max(0, order.voucherAmount || order.orderAmount)]));
-    const currentSalesperson = canonicalSalesperson(user.displayName);
-    const visible = [...map.values()].filter((row) => row.assignedByList && (user.role === "admin" || row.salesperson === currentSalesperson));
+    // Every Sales role can view and work with the complete Sales Growth customer list.
+    // Assignment remains visible as data, but it is no longer an access boundary.
+    const visible = [...map.values()].filter((row) => row.assignedByList);
     const insights = visible.map((row) => ({
       ...row,
       inactiveDays: daysSince(row.lastOrderDate),
@@ -167,8 +168,7 @@ export async function GET() {
       latestFollowUp: latestByCustomer.get(row.customerKey) || null,
     }))
       .sort((a, b) => b.inactiveDays - a.inactiveDays || b.voucher90 - a.voucher90);
-    const visibleKeys = new Set(visible.map((row) => row.customerKey));
-    const visibleFollowUps = followUps.filter((item) => user.role === "admin" || visibleKeys.has(item.customerKey)).map((item) => ({
+    const visibleFollowUps = followUps.map((item) => ({
       ...item, confirmedOrderAmount: item.confirmedOrderId ? orderAmountById.get(item.confirmedOrderId) || 0 : 0,
     }));
     const duplicateCustomers = [...customersByName.entries()].filter(([, rows]) => rows.length > 1).map(([name, rows]) => ({
@@ -224,7 +224,6 @@ export async function POST(request: Request) {
     if (!customer) return Response.json({ error: "Customer Database ထဲတွင် မတွေ့ပါ" }, { status: 404 });
     const assignment = getListedSaleTeamAssignment(customer.customerName, customer.township);
     const assignedSalesperson = assignment?.salesperson || customer.salesperson;
-    if (user.role !== "admin" && assignedSalesperson !== user.displayName) return Response.json({ error: "မိမိ Assign လုပ်ထားသော Customer ကိုသာ Follow-up လုပ်နိုင်ပါသည်" }, { status: 403 });
     const [saved] = await getDb().insert(salesFollowUps).values({
       customerKey, customerName: customer.customerName, township: customer.township, salesperson: assignedSalesperson,
       opportunityType: "follow_up", status, callDate, callTime, callPurpose, callResult, nextFollowUpDate,
@@ -248,7 +247,6 @@ export async function PATCH(request: Request) {
     if (!Number.isInteger(id) || id < 1) return Response.json({ error: "Follow-up Record မတွေ့ပါ" }, { status: 400 });
     const [existing] = await getDb().select().from(salesFollowUps).where(eq(salesFollowUps.id, id)).limit(1);
     if (!existing || existing.opportunityType !== "follow_up") return Response.json({ error: "Follow-up Record မတွေ့ပါ" }, { status: 404 });
-    if (user.role !== "admin" && existing.salesperson !== user.displayName) return Response.json({ error: "မိမိ Follow-up Record ကိုသာ ပြင်နိုင်ပါသည်" }, { status: 403 });
     const confirmedOrderId = Number(payload.confirmedOrderId || 0);
     if (confirmedOrderId > 0) {
       const [order] = await getDb().select({ id: orders.id, customerKey: orders.customerKey }).from(orders).where(eq(orders.id, confirmedOrderId)).limit(1);
