@@ -21,7 +21,7 @@ type Preview = {
   updateCount: number;
 };
 
-const DEFAULT_PRODUCT_KNOWLEDGE_SHEET = "https://docs.google.com/spreadsheets/d/1PeY3oILV_Jk2mnjRQx0iB-Qv8EorQtxU_YMwbnRC5Fo/edit";
+const DEFAULT_PRODUCT_KNOWLEDGE_SHEET = "";
 
 export default function ProductKnowledgeImport({ onImported, notify }: { onImported: () => Promise<void>; notify: (message: string) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +35,7 @@ export default function ProductKnowledgeImport({ onImported, notify }: { onImpor
   const [importing, setImporting] = useState(false);
   const validRows = useMemo(() => preview?.rows.filter((row) => !row.error) || [], [preview]);
   useEffect(() => {
-    setSheetUrl(window.localStorage.getItem("nawaratt-product-knowledge-sheet") || DEFAULT_PRODUCT_KNOWLEDGE_SHEET);
+    setSheetUrl(window.localStorage.getItem("nawaratt-demo-product-knowledge-sheet") || DEFAULT_PRODUCT_KNOWLEDGE_SHEET);
   }, []);
 
   function reset() {
@@ -88,7 +88,7 @@ export default function ProductKnowledgeImport({ onImported, notify }: { onImpor
     setPreview(null);
     setSheetError("");
     try {
-      window.localStorage.setItem("nawaratt-product-knowledge-sheet", sheetUrl.trim());
+      window.localStorage.setItem("nawaratt-demo-product-knowledge-sheet", sheetUrl.trim());
       setPreview(await requestSheetImport("preview"));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Google Sheet ဖတ်မရပါ";

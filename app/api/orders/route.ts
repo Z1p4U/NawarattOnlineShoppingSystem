@@ -14,8 +14,8 @@ import { activeProductCustomerCountsByCode, ensureProductCustomerCountsFresh, no
 import { classifyPurchaseApproval } from "../../../lib/purchase-approval-policy";
 
 const ROUTES = ["HTY Ways", "Pick Up", "Aung Mingalar", "BayinNaung"];
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
-const WAREHOUSE_STAFF = ["Han Htoo Aung", "Zin Wint Aung Htoo", "Ye Lwin Han", "Khant Ko Ko Htut", "Pyae Phyo Aung", "Naing Ko Win", "Thet Paing Htwe", "Aung Paing Phyo", "Kyaw Min Aung", "Myo Wai Tun", "Aye Min Soe", "Zar Ni", "Thet Zaw Ye"];
+const SALE_PEOPLE = ["Admin"];
+const WAREHOUSE_STAFF = ["Admin"];
 const DELIVERY_STATUSES = ["packed", "out_for_delivery", "delivered", "partial", "returned", "rescheduled"];
 const ADDON_BLOCKED_STATUSES = ["out_for_delivery", "delivered", "partial", "returned"];
 const PAYMENT_STATUSES = ["unpaid", "partial", "paid", "credit", "pending"];

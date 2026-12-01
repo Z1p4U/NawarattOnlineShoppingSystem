@@ -319,8 +319,8 @@ async function getPendingSaleOrderPhotos(args: Record<string, unknown>, request:
     ],
     structuredContent: {
       count: photos.length,
-      destinationFolderId: "11EqVwSjrDrobH1EfKTJ66gioJMnXwsGa",
-      destinationFolderUrl: "https://drive.google.com/drive/folders/11EqVwSjrDrobH1EfKTJ66gioJMnXwsGa",
+      destinationFolderId: "",
+      destinationFolderUrl: "",
       photos,
     },
   };

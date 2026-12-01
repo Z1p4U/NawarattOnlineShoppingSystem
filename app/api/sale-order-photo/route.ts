@@ -6,7 +6,7 @@ import { getAppUser, roleAllowed } from "../../../lib/app-user";
 import { notifyDepartments } from "../../../lib/department-notifications";
 import { recordAuditLog } from "../../../lib/audit-log";
 
-const SALE_ORDER_FOLDER_URL = "https://drive.google.com/drive/folders/11EqVwSjrDrobH1EfKTJ66gioJMnXwsGa";
+const SALE_ORDER_FOLDER_URL = "";
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_SIZE = 3 * 1024 * 1024;
 

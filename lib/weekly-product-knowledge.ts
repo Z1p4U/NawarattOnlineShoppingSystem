@@ -4,7 +4,7 @@ import { getDb } from "../db";
 import { productIntelligence, productSyncRuns } from "../db/schema";
 import { notifyDepartments } from "./department-notifications";
 
-export const WEEKLY_PRODUCT_SHEET_URL = "https://docs.google.com/spreadsheets/d/1Ft2uotkYX6FvGzai-jlyJlGGcRa_XntwotkAoPufeP0/edit";
+export const WEEKLY_PRODUCT_SHEET_URL = "";
 export const WEEKLY_PRODUCT_SHEET_TAB = "Sheet1";
 
 const MANAGED_TYPES = new Set(["low_sale", "overstock", "near_expired"]);
@@ -99,8 +99,8 @@ function normalizeExpiry(value: string) {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
 }
 
-function exportUrl() {
-  return "https://docs.google.com/spreadsheets/d/1Ft2uotkYX6FvGzai-jlyJlGGcRa_XntwotkAoPufeP0/export?format=xlsx";
+function exportUrl(): string {
+  throw new Error("Weekly product sheet sync is not configured for this demo.");
 }
 
 async function readSheetRows() {

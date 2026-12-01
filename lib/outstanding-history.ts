@@ -42,13 +42,7 @@ type Movement = { opening: number; sale: number; payment: number; adjustment: nu
 
 const APPROVAL_EVENT_TYPES = ["sale_approve", "salesman_review_approve"];
 
-const SALE_USER_MAP: Record<string, string> = {
-  ztk: "Zaw Tun Kyaw",
-  zmml: "Zin Mg Mg Lin",
-  mm: "Myo Min",
-  hlks: "Htin Lin Kyaw Swar",
-  akz: "Aung Kyaw Zaw",
-};
+const SALE_USER_MAP: Record<string, string> = { admin: "Admin" };
 
 function myanmarDate(value = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Yangon" }).format(value);

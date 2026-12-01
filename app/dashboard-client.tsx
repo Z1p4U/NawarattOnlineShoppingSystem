@@ -490,12 +490,12 @@ type CustomerDirectoryItem = {
 };
 
 const ROUTES = ["HTY Ways", "Pick Up", "Aung Mingalar", "BayinNaung"];
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
+const SALE_PEOPLE = ["Admin"];
 type SaleTeamKey = "A" | "B";
 type SaleTeamFilter = "All" | SaleTeamKey;
 const SALE_TEAM_MEMBERS: Record<SaleTeamKey, readonly string[]> = {
-  A: ["Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw"],
-  B: ["Admin", "Zaw Tun Kyaw"],
+  A: [],
+  B: ["Admin"],
 } as const;
 function matchesSaleTeam(names: string[], team: SaleTeamFilter) {
   return team === "All" || names.some((name) => SALE_TEAM_MEMBERS[team].includes(name));
@@ -503,7 +503,7 @@ function matchesSaleTeam(names: string[], team: SaleTeamFilter) {
 function salePeopleForTeam(team: SaleTeamFilter) {
   return team === "All" ? SALE_PEOPLE : [...SALE_TEAM_MEMBERS[team]];
 }
-const WAREHOUSE_STAFF = ["Han Htoo Aung", "Zin Wint Aung Htoo", "Ye Lwin Han", "Khant Ko Ko Htut", "Pyae Phyo Aung", "Naing Ko Win", "Thet Paing Htwe", "Aung Paing Phyo", "Kyaw Min Aung", "Myo Wai Tun", "Aye Min Soe", "Zar Ni", "Thet Zaw Ye"];
+const WAREHOUSE_STAFF = ["Admin"];
 const INITIAL_CUSTOMERS: CustomerDirectoryItem[] = CUSTOMERS.map((customer) => ({ ...customer, id: 0, phone: "", address: "", route: ROUTES[0], salesperson: "Admin", active: true, source: "built_in" }));
 const CHAT_ROLES: AppRole[] = ["admin", "sale", "warehouse", "purchase", "delivery", "finance"];
 const roleLabel: Record<AppRole, string> = { admin: "Admin", sale: "Sale Team", warehouse: "Warehouse", purchase: "Purchase", delivery: "Delivery", finance: "Finance", viewer: "Viewer" };

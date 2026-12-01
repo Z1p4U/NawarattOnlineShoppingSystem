@@ -444,7 +444,7 @@ function SalesGrowthPanel({ insights, followUps, reconciliationSummary, qualityR
   const activePlan = routePlans.find((item) => item.id === activePlanId) || null;
   const activeStops = routeStops.filter((item) => item.routePlanId === activePlanId).sort((a, b) => a.sequence - b.sequence);
   const activeStop = routeStops.find((item) => item.id === activeStopId) || null;
-  const salespeople = useMemo(() => ["All", ...new Set(["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin", ...insights.map((item) => item.salesperson).filter(Boolean)])], [insights]);
+  const salespeople = useMemo(() => ["All", ...new Set(["Admin", ...insights.map((item) => item.salesperson).filter(Boolean)])], [insights]);
   const routes = useMemo(() => ["All", ...new Set(insights.map((item) => item.route).filter(Boolean))], [insights]);
 
   const loadRoutes = useCallback(async () => {

@@ -7,7 +7,7 @@ import { recordAuditLog } from "../../../lib/audit-log";
 import { getCustomerDirectory, normalizeCustomerKey } from "../../../lib/customer-directory";
 import { getOperationalPeriod, isLiveDate, preserveTrialOpening } from "../../../lib/operational-period";
 
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
+const SALE_PEOPLE = ["Admin"];
 async function saveSalesperson(key: string, name: string, township: string, value: unknown, user: { displayName: string; email: string; role: string }) {
   if (value === undefined) return;
   const salesperson = String(value);

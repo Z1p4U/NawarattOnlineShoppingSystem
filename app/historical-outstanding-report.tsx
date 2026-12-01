@@ -17,9 +17,9 @@ type HistoryResponse = {
   meta: { officialStartDate: string; today: string; startDate: string; endDate: string; dataStatus: "complete" | "incomplete"; recognitionRule: string };
 };
 
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
-const TEAM_A = new Set(["Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw"]);
-const TEAM_B = new Set(["Admin", "Zaw Tun Kyaw"]);
+const SALE_PEOPLE = ["Admin"];
+const TEAM_A = new Set<string>();
+const TEAM_B = new Set(["Admin"]);
 const money = (value: number) => new Intl.NumberFormat("en-US").format(value || 0);
 const localToday = () => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Yangon" }).format(new Date());
 const shiftDate = (value: string, days: number) => { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10); };

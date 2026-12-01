@@ -13,7 +13,7 @@ import { classifyPurchaseApproval } from "../../../lib/purchase-approval-policy"
 const PURCHASE_STATUSES = ["ordered_company", "ordered_mglz", "stock_out", "unavailable"];
 const RESOLVED_BY_AVAILABLE_STOCK = "resolved_by_available_stock";
 const RESOLVED_BY_SIMILAR_PRODUCT = "resolved_by_similar_product";
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
+const SALE_PEOPLE = ["Admin"];
 
 function cleanText(value: unknown, max = 180) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";

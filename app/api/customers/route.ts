@@ -6,7 +6,7 @@ import { recordAuditLog } from "../../../lib/audit-log";
 import { getCustomerDirectory, normalizeCustomerKey } from "../../../lib/customer-directory";
 
 const ROUTES = ["HTY Ways", "Pick Up", "Aung Mingalar", "BayinNaung"];
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"];
+const SALE_PEOPLE = ["Admin"];
 
 function cleanText(value: unknown, max = 180) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";

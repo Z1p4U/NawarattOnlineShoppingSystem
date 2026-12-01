@@ -5,7 +5,7 @@ import { customerOpeningBalances, customers, orders, paymentTransactions } from 
 import { getAppUser } from "../../../lib/app-user";
 import { getCustomerDirectory, normalizeCustomerKey } from "../../../lib/customer-directory";
 import { getOperationalPeriod, preserveTrialOpening } from "../../../lib/operational-period";
-const SALE_PEOPLE = ["Zaw Tun Kyaw", "Zin Mg Mg Lin", "Myo Min", "Htin Lin Kyaw Swar", "Aung Kyaw Zaw", "Admin"] as const;
+const SALE_PEOPLE = ["Admin"] as const;
 
 type ImportRow = {
   rowNumber: number;
@@ -30,11 +30,6 @@ function normalizedName(value: string) {
 
 function canonicalSalesperson(value: string) {
   const normalized = normalizedName(value);
-  if (normalized === "zaw tun kyaw") return "Zaw Tun Kyaw";
-  if (normalized === "zin mg mg lin") return "Zin Mg Mg Lin";
-  if (normalized === "myo min") return "Myo Min";
-  if (normalized === "htin lin kyaw swar" || normalized === "htin lin kyaw swar hein") return "Htin Lin Kyaw Swar";
-  if (normalized === "aung kyaw zaw") return "Aung Kyaw Zaw";
   if (normalized === "admin") return "Admin";
   return "";
 }
