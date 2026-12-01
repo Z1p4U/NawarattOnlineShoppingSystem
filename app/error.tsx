@@ -5,7 +5,7 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    console.error("Nawaratt application error", error);
+    console.error("Syntax Studio POS application error", error);
   }, [error]);
 
   return (

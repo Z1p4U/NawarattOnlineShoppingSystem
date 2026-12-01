@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Nawaratt",
-    short_name: "Nawaratt",
-    description: "Nawaratt Medical daily operations control.",
+    name: "Syntax Studio POS",
+    short_name: "SS POS",
+    description: "Sales, warehouse, purchasing, delivery and finance in Syntax Studio POS.",
     id: "/",
     start_url: "/",
     scope: "/",

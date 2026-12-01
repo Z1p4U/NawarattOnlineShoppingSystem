@@ -1,6 +1,6 @@
-# vinext-starter
+# Syntax Studio POS
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+Syntax Studio POS (SS POS) manages sales, warehouse operations, purchasing, delivery and finance. It runs on [vinext](https://github.com/cloudflare/vinext) with Cloudflare D1 and Drizzle.
 
 ## Prerequisites
 

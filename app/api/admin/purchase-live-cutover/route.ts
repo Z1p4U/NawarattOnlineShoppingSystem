@@ -84,7 +84,7 @@ async function createFullBackup(user: { email: string; displayName: string; role
   const exportedAt = new Date().toISOString();
   const backup = JSON.stringify({ format: "nawaratt-full-db-backup", formatVersion: 1, exportedAt, timezone: "Asia/Yangon", exportedBy: user, database: "Cloudflare D1 / SQLite", summary: { tableCount: schema.length, totalRows }, schema: schema.map((table) => ({ table: table.name, createSql: table.sql || "" })), tables });
   const stamp = exportedAt.replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
-  const key = `system-backups/purchase-live-cutover/Nawaratt_Full_DB_Backup_${stamp}_UTC.json`;
+  const key = `system-backups/purchase-live-cutover/SS_POS_Full_DB_Backup_${stamp}_UTC.json`;
   await env.BUCKET.put(key, backup, { httpMetadata: { contentType: "application/json; charset=utf-8" }, customMetadata: { reason: "Purchase Live Cutover", exportedBy: user.email } });
   const saved = await env.BUCKET.head(key);
   if (!saved) throw new Error("Database Backup verification failed");
@@ -109,7 +109,7 @@ export async function GET(request: Request) {
       if (!run || !env.BUCKET) return Response.json({ error: "Cutover Backup မတွေ့ပါ" }, { status: 404 });
       const object = await env.BUCKET.get(run.backupKey);
       if (!object) return Response.json({ error: "Cutover Backup File မတွေ့ပါ" }, { status: 404 });
-      return new Response(object.body, { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="Nawaratt_Purchase_Cutover_Backup_${run.officialStartDate}.json"`, "cache-control": "private, no-store" } });
+      return new Response(object.body, { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="SS_POS_Purchase_Cutover_Backup_${run.officialStartDate}.json"`, "cache-control": "private, no-store" } });
     }
     const period = await getPurchaseOperationalPeriod();
     const snapshot = period.officialStartDate >= TARGET_LIVE_DATE

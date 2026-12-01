@@ -153,14 +153,14 @@ export default function ProductLiveData({ role }: { role: AppRole }) {
     const sheet = XLSX.utils.json_to_sheet(rows);
     sheet["!cols"] = [{ wch: 7 }, { wch: 18 }, { wch: 32 }, { wch: 24 }, { wch: 22 }, { wch: 60 }, { wch: 24 }, { wch: 15 }, { wch: 22 }, { wch: 15 }, { wch: 15 }, { wch: 16 }, { wch: 23 }];
     const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, sheet, "Product Knowledge");
-    XLSX.writeFile(workbook, `Nawaratt_Product_Knowledge_${active}_${run?.syncDate || "latest"}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Product_Knowledge_${active}_${run?.syncDate || "latest"}.xlsx`);
   }
 
   function printPdf() {
     const popup = window.open("", "_blank", "width=1100,height=760");
     if (!popup) return;
     const rows = activeItems.map((item, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(item.productCode || "—")}</td><td>${escapeHtml(item.productName)}</td><td>${escapeHtml(item.metricLabel || "—")}</td><td>${escapeHtml(item.knowledgeLocation || item.metricValue || "—")}</td><td>${escapeHtml(item.details || "—")}</td><td>${escapeHtml(item.sourceName || "—")}</td></tr>`).join("");
-    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Product Knowledge Report</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,'Noto Sans Myanmar',sans-serif;color:#172554}h1{font-size:20px;margin:0 0 4px}.meta{font-size:11px;color:#64748b;margin-bottom:14px}table{width:100%;border-collapse:collapse;font-size:10px}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;vertical-align:top}th{background:#eaf2ff}tr:nth-child(even){background:#f8fafc}</style></head><body><h1>Nawaratt Product Knowledge — ${escapeHtml(categoryLabel.get(active) || active)}</h1><div class="meta">${liveCategories.has(active) ? `System Data • Updated ${escapeHtml(displayDateTime(liveGeneratedAt))}` : `Excel Import ${escapeHtml(run?.syncDate || "—")}`} • ${activeItems.length} Products • Asia/Yangon</div><table><thead><tr><th>No</th><th>Code</th><th>Product Name</th><th>Metric</th><th>Value</th><th>Details</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`);
+    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Product Knowledge Report</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,'Noto Sans Myanmar',sans-serif;color:#172554}h1{font-size:20px;margin:0 0 4px}.meta{font-size:11px;color:#64748b;margin-bottom:14px}table{width:100%;border-collapse:collapse;font-size:10px}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;vertical-align:top}th{background:#eaf2ff}tr:nth-child(even){background:#f8fafc}</style></head><body><h1>Syntax Studio POS Product Knowledge — ${escapeHtml(categoryLabel.get(active) || active)}</h1><div class="meta">${liveCategories.has(active) ? `System Data • Updated ${escapeHtml(displayDateTime(liveGeneratedAt))}` : `Excel Import ${escapeHtml(run?.syncDate || "—")}`} • ${activeItems.length} Products • Asia/Yangon</div><table><thead><tr><th>No</th><th>Code</th><th>Product Name</th><th>Metric</th><th>Value</th><th>Details</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`);
     popup.document.close();
   }
 

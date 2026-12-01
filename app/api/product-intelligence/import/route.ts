@@ -244,7 +244,7 @@ function template(fileType: FileType) {
     XLSX.utils.book_append_sheet(workbook, sheet, "Purchase Record");
   }
   const output = XLSX.write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
-  return new Response(output, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="Nawaratt_${fileType === "inventory" ? "Low_Over_Near" : "Purchase_Record"}_Template.xlsx"`, "cache-control": "private, no-store" } });
+  return new Response(output, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="SS_POS_${fileType === "inventory" ? "Low_Over_Near" : "Purchase_Record"}_Template.xlsx"`, "cache-control": "private, no-store" } });
 }
 
 export async function GET(request: Request) {

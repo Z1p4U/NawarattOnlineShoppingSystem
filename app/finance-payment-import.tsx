@@ -108,7 +108,7 @@ export default function FinancePaymentImport({ onImported, notify }: Props) {
           <label className="excel-upload"><Upload size={17} /><span>{reading ? "Server တွင် စစ်နေသည်…" : file?.name || "Excel File ရွေးရန်"}</span><input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" disabled={reading || importing} onChange={(event) => void readFile(event)} /></label>
           {file && <button className="payment-import-clear" onClick={reset} disabled={importing} aria-label="Clear import"><X size={17} /></button>}
         </div>
-        <p className="payment-import-help">Nawaratt Cash/Bank Payment Export File ကို မပြောင်းဘဲ တိုက်ရိုက်တင်နိုင်ပါသည်။ System က Customer၊ Date၊ Amount နဲ့ Cash/Banking ကို စစ်ပြီး Preview အရင်ပြပါမည်။</p>
+        <p className="payment-import-help">Syntax Studio POS Cash/Bank Payment Export File ကို မပြောင်းဘဲ တိုက်ရိုက်တင်နိုင်ပါသည်။ System က Customer၊ Date၊ Amount နဲ့ Cash/Banking ကို စစ်ပြီး Preview အရင်ပြပါမည်။</p>
         {preview && <>
           <div className="payment-import-summary">
             <div><span>သိမ်းနိုင်</span><strong>{preview.validCount}</strong></div>

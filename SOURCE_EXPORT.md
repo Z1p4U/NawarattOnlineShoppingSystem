@@ -1,6 +1,6 @@
-# Nawaratt System — Complete Source Export
+# Syntax Studio POS — Complete Source Export
 
-Desktop source release supplied as `Nawaratt_v214_Source.zip`.
+This document describes the version 214 desktop source export.
 
 - Site version at export: **214**
 - Framework: Vinext / React / TypeScript
@@ -53,7 +53,7 @@ corepack pnpm install --frozen-lockfile
 npm run build
 ```
 
-Rebuild after source changes. A fresh checkout also needs its own D1 database restore. The Desktop restoration used `Nawaratt_Full_DB_Backup_20261129_204518_UTC.json`; Git excludes the local database. The v214 source declares the D1 and R2 bindings in `.openai/hosting.json`.
+Rebuild after source changes. A fresh checkout also needs its own D1 database restore. The desktop restoration used the November 29, 2026 JSON backup. Git excludes the local database. The v214 source declares the D1 and R2 bindings in `.openai/hosting.json`.
 
 ## Important
 

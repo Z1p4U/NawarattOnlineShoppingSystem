@@ -23,7 +23,7 @@ function quoteIdentifier(value: string) {
 
 function exportFileName(exportedAt: string) {
   const stamp = exportedAt.replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
-  return `Nawaratt_Full_DB_Backup_${stamp}_UTC.json`;
+  return `SS_POS_Full_DB_Backup_${stamp}_UTC.json`;
 }
 
 export async function GET() {
@@ -48,7 +48,7 @@ export async function GET() {
     ).all<SchemaRow>();
     // D1 exposes Cloudflare-owned tables such as `_cf_KV` through sqlite_master,
     // but production correctly rejects reading their protected columns. A backup
-    // contains only Nawaratt application tables and never platform internals.
+    // contains only Syntax Studio POS application tables and never platform internals.
     const schema = (schemaResult.results || []).filter((row) => isApplicationTable(row.name));
     const backupHeader = {
       format: "nawaratt-full-db-backup",

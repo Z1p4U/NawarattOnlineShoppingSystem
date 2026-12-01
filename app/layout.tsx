@@ -4,9 +4,9 @@ import ConnectionStatus from "./connection-status";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Nawaratt",
-  description: "Warehouse, delivery and finance daily control app for Nawaratt Medical.",
-  applicationName: "Nawaratt",
+  title: "Syntax Studio POS",
+  description: "Sales, warehouse, purchasing, delivery and finance in Syntax Studio POS.",
+  applicationName: "Syntax Studio POS",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/app-icon-192.png", apple: "/app-icon-192.png" },
 };

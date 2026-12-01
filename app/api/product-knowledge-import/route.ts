@@ -192,7 +192,7 @@ export async function GET() {
   return new Response(output, {
     headers: {
       "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "content-disposition": 'attachment; filename="Nawaratt_Product_Knowledge_Template.xlsx"',
+      "content-disposition": 'attachment; filename="SS_POS_Product_Knowledge_Template.xlsx"',
       "cache-control": "private, no-store",
     },
   });

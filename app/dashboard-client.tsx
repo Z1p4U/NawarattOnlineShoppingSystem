@@ -1881,14 +1881,14 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
     const addSheet = (name: string, rows: Array<Array<string | number>>) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), name);
-    addSheet("Summary", [["Nawaratt Management Report"], ["Period", managementPeriod], ["Filters", managementFilterSummary], [], ["Metric", "Value"], ["Sale Orders", managementSummary.orders], ["Sale Voucher Amount", managementSummary.vouchers], ["Payment", managementSummary.payments], ["Delivered Orders", managementSummary.delivered], ["Outstanding", managementSummary.outstanding]]);
+    addSheet("Summary", [["Syntax Studio POS Management Report"], ["Period", managementPeriod], ["Filters", managementFilterSummary], [], ["Metric", "Value"], ["Sale Orders", managementSummary.orders], ["Sale Voucher Amount", managementSummary.vouchers], ["Payment", managementSummary.payments], ["Delivered Orders", managementSummary.delivered], ["Outstanding", managementSummary.outstanding]]);
     addSheet("Orders", [["Date", "Order No", "Customer", "Township", "Sale Man", "Route", "Delivery Status", "Payment Status", "Voucher", "Payment", "Outstanding", "Packages"], ...reportOrders.map((order) => [order.orderDate, order.orderNo, order.customerName, order.township, assignedSalePeople(order), order.route, statusLabel[order.dispatchStatus] || order.dispatchStatus, paymentLabel[order.paymentStatus] || order.paymentStatus, order.voucherStatus === "updated" ? order.voucherAmount : 0, order.paidAmount, voucherBalance(order), totals(order).total])]);
     addSheet("Payments", [["Date", "Customer", "Township", "Method", "Amount", "Entered By"], ...reportPayments.map((payment) => [payment.paymentDate, payment.customerName, payment.township, payment.method === "cash" ? "Cash" : "Banking", payment.amount, payment.enteredBy])]);
     addSheet("Sale Men", [["Sale Man", "Orders", "Voucher Amount", "Delivered", "Outstanding"], ...salespersonReport.map((row) => [row.name, row.orders, row.vouchers, row.delivered, row.outstanding])]);
     addSheet("Routes", [["Route", "Orders", "Packages", "Delivered", "Pending"], ...routeReport.map((row) => [row.name, row.orders, row.packages, row.delivered, row.pending])]);
     addSheet("Customer Balances", [["Customer", "Township", "Sale Man", "Opening Amount", "Opening Remaining", "Adjustment", "Outstanding", "No Payment Days", "Last Payment"], ...[...reportLedgers].sort((a, b) => b.noPaymentDays - a.noPaymentDays || b.totalBalance - a.totalBalance).map((row) => [row.customerName, row.township, row.salesperson, row.openingAmount, row.openingBalance, row.adjustmentAmount || 0, row.totalBalance, row.noPaymentDays, row.lastPaymentDate || "—"])]);
     addSheet("Delivery Issues", [["Type", "Count"], ["Return", incidentCounts.return || 0], ["Wrong", incidentCounts.wrong || 0], ["Extra", incidentCounts.extra || 0], ["Missing", incidentCounts.missing || 0]]);
-    XLSX.writeFile(workbook, `Nawaratt_Management_Report_${todayLocal()}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Management_Report_${todayLocal()}.xlsx`);
     notify("Management Report Excel ထုတ်ပြီးပါပြီ");
   }
 
@@ -1896,7 +1896,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
     const rows: Array<Array<string | number>> = [
-      ["Nawaratt Sale Voucher Report"],
+      ["Syntax Studio POS Sale Voucher Report"],
       ["Voucher Period", managementPeriod],
       ["Filters", managementFilterSummary],
       ["Search", voucherReportQuery.trim() || "All Customers / Vouchers"],
@@ -1922,7 +1922,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     sheet["!cols"] = [14, 18, 28, 18, 12, 22, 18, 16, 18, 16, 16, 18, 22, 20, 18, 18].map((wch) => ({ wch }));
     XLSX.utils.book_append_sheet(workbook, sheet, "Sale Vouchers");
-    XLSX.writeFile(workbook, `Nawaratt_Sale_Voucher_Report_${todayLocal()}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Sale_Voucher_Report_${todayLocal()}.xlsx`);
     notify("Sale Voucher Report Excel ထုတ်ပြီးပါပြီ");
   }
 
@@ -1945,8 +1945,8 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
   return (
     <main className="app-shell">
       <header className="topbar">
-        <div className="brand-mark"><img src="/app-icon.svg" alt="Nawaratt Logo" /></div>
-        <div className="brand-copy"><strong>Nawaratt</strong><span>Sale • Warehouse • Purchase • Delivery • Finance</span></div>
+        <div className="brand-mark"><img src="/app-icon-192.png" alt="Syntax Studio" /></div>
+        <div className="brand-copy"><strong title="Syntax Studio POS">SS POS</strong><span>Sale • Warehouse • Purchase • Delivery • Finance</span></div>
         <div className="role-pill"><UserRound size={15} /><span><b>{userName}</b><small>{roleLabel[role]}</small></span></div>
         <div className="notification-wrap">
           <button className={`notification-button ${unreadNotifications ? "has-unread" : ""}`} onClick={() => setShowNotifications((value) => !value)} aria-label="Notifications"><Bell size={18} />{unreadNotifications > 0 && <b>{unreadNotifications > 99 ? "99+" : unreadNotifications}</b>}</button>
@@ -2097,7 +2097,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
         </>}
 
         {tab === "warehouse" && <>
-          <div className="workflow-note"><Box size={18} /><div><strong>Nawaratt Workflow V2 — Warehouse</strong><span>Excel Row အစဉ်အတိုင်း Verify → Pick → Shortage/Unavailable မှတ်တမ်း → Finished လုပ်ပါ။</span></div></div>
+          <div className="workflow-note"><Box size={18} /><div><strong>SS POS Workflow V2 — Warehouse</strong><span>Excel Row အစဉ်အတိုင်း Verify → Pick → Shortage/Unavailable မှတ်တမ်း → Finished လုပ်ပါ။</span></div></div>
           <WarehouseProductReport orders={orders} period={managementPeriod} notify={notify} />
           <OrderToolbar query={query} setQuery={setQuery} routeFilter={routeFilter} setRouteFilter={setRouteFilter} salesTeamFilter={salesTeamFilter} setSalesTeamFilter={setSalesTeamFilter} salespersonFilter={salespersonFilter} setSalespersonFilter={setSalespersonFilter} reload={loadOrders} />
           <div className="warehouse-v2-tabs"><button className={warehouseView === "pending" ? "active" : ""} onClick={() => setWarehouseView("pending")}><Clock3 size={17} /><span>Pending Orders</span><b>{warehousePendingOrders.length}</b></button><button className={warehouseView === "completed" ? "active" : ""} onClick={() => setWarehouseView("completed")}><PackageCheck size={17} /><span>Completed Order</span><b>{warehouseCompletedOrders.length}</b></button><button className={warehouseView === "ready" ? "active" : ""} onClick={() => setWarehouseView("ready")}><Truck size={17} /><span>Ready to Deliver</span><b>{warehouseReadyOrders.length}</b></button></div>
@@ -2569,7 +2569,7 @@ function SettingsPanel({ notify, isAdmin, openAdmin, logOut }: { notify: (messag
       }
       const blob = await response.blob();
       const disposition = response.headers.get("content-disposition") || "";
-      const fileName = disposition.match(/filename="([^"]+)"/)?.[1] || `Nawaratt_Full_DB_Backup_${todayLocal()}.json`;
+      const fileName = disposition.match(/filename="([^"]+)"/)?.[1] || `SS_POS_Full_DB_Backup_${todayLocal()}.json`;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -2602,8 +2602,8 @@ function SettingsPanel({ notify, isAdmin, openAdmin, logOut }: { notify: (messag
     <DuplicateDetectionPanel notify={notify} /></>}
     <section className="settings-card settings-logout-card">
       <div className="settings-card-icon logout"><LogOut size={23} /></div>
-      <div className="settings-card-copy"><span className="settings-kicker">ACCOUNT SESSION</span><h2>Log out</h2><p>ဤ Device မှ Nawaratt Application Session ကို ပိတ်ပြီး Login စာမျက်နှာသို့ ပြန်သွားပါမည်။</p></div>
-      <button className="settings-logout-button" type="button" onClick={() => void logOut()}><LogOut size={17} /><span>Log out of Nawaratt</span></button>
+      <div className="settings-card-copy"><span className="settings-kicker">ACCOUNT SESSION</span><h2>Log out</h2><p>ဤ Device မှ Syntax Studio POS Application Session ကို ပိတ်ပြီး Login စာမျက်နှာသို့ ပြန်သွားပါမည်။</p></div>
+      <button className="settings-logout-button" type="button" onClick={() => void logOut()}><LogOut size={17} /><span>Log out of Syntax Studio POS</span></button>
     </section>
   </div>;
 }
@@ -2783,11 +2783,11 @@ function WarehouseProductReport({ orders, period, notify }: { orders: Order[]; p
   async function downloadExcel() {
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
-    const rows = [["Nawaratt Warehouse Product Report"], ["Period", period], ["Filters", filterSummary], [], ["Date", "Sale Team", "Sale Men", "Route", "Customer", "Township", "Order No", "Categories", "Product Code", "Product Name", "Ordered Qty", "Picked Qty", "Checked Qty", "Actual Qty", "Unit", "Similar Code", "Similar Product", "Similar Qty", "Qty Difference"], ...visibleRows.map((row) => [row.date, row.saleTeam, row.saleMen, row.route, row.customerName, row.township, row.orderNo, row.categories.map((category) => warehouseReportCategoryLabel[category]).join(", "), row.productCode, row.productName, row.orderedQty, row.pickedQty, row.checkedQty ?? "", row.actualQty, row.unit, row.substituteCode, row.substituteProduct, row.substituteQty || "", row.quantityDifference])];
+    const rows = [["Syntax Studio POS Warehouse Product Report"], ["Period", period], ["Filters", filterSummary], [], ["Date", "Sale Team", "Sale Men", "Route", "Customer", "Township", "Order No", "Categories", "Product Code", "Product Name", "Ordered Qty", "Picked Qty", "Checked Qty", "Actual Qty", "Unit", "Similar Code", "Similar Product", "Similar Qty", "Qty Difference"], ...visibleRows.map((row) => [row.date, row.saleTeam, row.saleMen, row.route, row.customerName, row.township, row.orderNo, row.categories.map((category) => warehouseReportCategoryLabel[category]).join(", "), row.productCode, row.productName, row.orderedQty, row.pickedQty, row.checkedQty ?? "", row.actualQty, row.unit, row.substituteCode, row.substituteProduct, row.substituteQty || "", row.quantityDifference])];
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     sheet["!cols"] = [{ wch: 12 }, { wch: 11 }, { wch: 22 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 16 }, { wch: 38 }, { wch: 16 }, { wch: 34 }, ...Array.from({ length: 9 }, () => ({ wch: 13 }))];
     XLSX.utils.book_append_sheet(workbook, sheet, "Warehouse Products");
-    XLSX.writeFile(workbook, `Nawaratt_Warehouse_Product_Report_${todayLocal()}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Warehouse_Product_Report_${todayLocal()}.xlsx`);
     notify(`Warehouse Product Report Excel • ${visibleRows.length} Products ထုတ်ပြီးပါပြီ`);
   }
 
@@ -2815,7 +2815,7 @@ function WarehouseProductReport({ orders, period, notify }: { orders: Order[]; p
     {visibleRows.length > 10 && <WarehousePagination page={safePage} pageCount={pageCount} total={visibleRows.length} noun="Products" onChange={setPage} />}
     <div className="warehouse-report-table"><div className="head"><span>Customer / Order</span><span>Product</span><span>Result</span><span>Qty</span></div>{pageRows.length === 0 ? <p>ရွေးထားသော Filter အတွက် Product မရှိပါ</p> : pageRows.map((row) => <div key={row.key}><span><strong>{row.customerName}</strong><small>{row.orderNo} • {row.saleMen} • {row.route}</small></span><span><strong>{row.productName}</strong><small>{row.productCode || "No Code"}{row.substituteProduct ? ` → ${row.substituteProduct}` : ""}</small></span><span>{row.categories.map((category) => <i className={category} key={category}>{warehouseReportCategoryLabel[category]}</i>)}</span><span><b>{row.actualQty}/{row.orderedQty}</b><small>{row.unit || "Unit"}</small></span></div>)}</div>
     {visibleRows.length > 10 && <WarehousePagination page={safePage} pageCount={pageCount} total={visibleRows.length} noun="Products" onChange={setPage} />}
-    <div className="warehouse-report-print-table"><h2>Nawaratt Warehouse Product Report</h2><p>{filterSummary} • {visibleRows.length} Products</p><table><thead><tr><th>Date</th><th>Customer / Order</th><th>Sale Team / Men</th><th>Route</th><th>Category</th><th>Code / Product</th><th>Ordered</th><th>Picked</th><th>Checked</th><th>Actual</th><th>Similar Product</th></tr></thead><tbody>{visibleRows.map((row) => <tr key={`print-${row.key}`}><td>{row.date}</td><td>{row.customerName}<br />{row.orderNo}</td><td>{row.saleTeam}<br />{row.saleMen}</td><td>{row.route}</td><td>{row.categories.map((category) => warehouseReportCategoryLabel[category]).join(", ")}</td><td>{row.productCode || "—"}<br />{row.productName}</td><td>{row.orderedQty} {row.unit}</td><td>{row.pickedQty}</td><td>{row.checkedQty ?? "—"}</td><td>{row.actualQty}</td><td>{row.substituteProduct || "—"}{row.substituteQty ? ` (${row.substituteQty})` : ""}</td></tr>)}</tbody></table></div>
+    <div className="warehouse-report-print-table"><h2>Syntax Studio POS Warehouse Product Report</h2><p>{filterSummary} • {visibleRows.length} Products</p><table><thead><tr><th>Date</th><th>Customer / Order</th><th>Sale Team / Men</th><th>Route</th><th>Category</th><th>Code / Product</th><th>Ordered</th><th>Picked</th><th>Checked</th><th>Actual</th><th>Similar Product</th></tr></thead><tbody>{visibleRows.map((row) => <tr key={`print-${row.key}`}><td>{row.date}</td><td>{row.customerName}<br />{row.orderNo}</td><td>{row.saleTeam}<br />{row.saleMen}</td><td>{row.route}</td><td>{row.categories.map((category) => warehouseReportCategoryLabel[category]).join(", ")}</td><td>{row.productCode || "—"}<br />{row.productName}</td><td>{row.orderedQty} {row.unit}</td><td>{row.pickedQty}</td><td>{row.checkedQty ?? "—"}</td><td>{row.actualQty}</td><td>{row.substituteProduct || "—"}{row.substituteQty ? ` (${row.substituteQty})` : ""}</td></tr>)}</tbody></table></div>
   </section>;
 }
 
@@ -2893,7 +2893,7 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
     const summaryRows: Array<Array<string | number>> = [
-      ["Nawaratt Purchase Report"],
+      ["Syntax Studio POS Purchase Report"],
       ["Export Date", todayLocal()],
       ["Filters", purchaseFilterSummary],
       ["Products", visibleProducts.length],
@@ -2934,7 +2934,7 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
     detailSheet["!cols"] = [{ wch: 20 }, { wch: 14 }, { wch: 20 }, { wch: 16 }, { wch: 28 }, { wch: 18 }, { wch: 22 }, { wch: 18 }, { wch: 16 }, { wch: 34 }, { wch: 10 }, { wch: 10 }, { wch: 24 }, { wch: 22 }];
     XLSX.utils.book_append_sheet(workbook, summarySheet, "Product Summary");
     XLSX.utils.book_append_sheet(workbook, detailSheet, "Request Details");
-    XLSX.writeFile(workbook, `Nawaratt_Purchase_Report_${todayLocal()}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Purchase_Report_${todayLocal()}.xlsx`);
     notify(`Purchase Excel Report — ${visibleProducts.length} Products ထုတ်ပြီးပါပြီ`);
   }
 
@@ -3040,7 +3040,7 @@ function PurchasePanel({ requests, loading, summary, notify, isAdmin, onAdminAdj
       <button type="button" disabled={selectedGroups.length === 0 || !bulkAction || savingKey === "__bulk__"} onClick={() => void applyBulkAction()}>{savingKey === "__bulk__" ? "Updating…" : "Apply Action"}</button>
     </div>}
     {loading ? <div className="purchase-product-list"><Loading /></div> : requests.length === 0 ? <div className="purchase-product-list"><div className="empty-state"><span><ShoppingCart /></span><h3>ဝယ်ရန် Product မရှိသေးပါ</h3><p>Warehouse သို့မဟုတ် Sale Team မှ ပို့လာသော Products ကို ဒီနေရာမှာ စုပေါင်းပြပါမယ်။</p></div></div> : visibleProducts.length === 0 ? <div className="purchase-product-list"><div className="empty-state"><span><Search /></span><h3>Product မတွေ့ပါ</h3><p>Search သို့မဟုတ် Filter များကို ပြန်စစ်ပါ။</p></div></div> : <div className="purchase-time-groups">{timeSections.map((section) => <section className={`purchase-time-section ${section.key}`} key={section.key}><div className="purchase-time-heading"><span><strong>{section.label}</strong><small>{section.sublabel}</small></span><b>{section.products.length} Products</b></div>{section.products.length === 0 ? <div className="purchase-time-empty">ဒီအချိန်ပိုင်းအတွက် Product မရှိပါ</div> : <>{section.products.length > 10 && <WarehousePagination page={section.page} pageCount={section.pageCount} total={section.products.length} noun="Products" onChange={(nextPage) => { setPurchasePages((current) => ({ ...current, [section.key]: nextPage })); setOpenProduct(""); }} />}<div className="purchase-product-list"><div className="purchase-product-head"><label className="purchase-product-select"><input aria-label={`${section.label} ယခု Page ရှိ Pending Products အားလုံးရွေးရန်`} type="checkbox" disabled={Boolean(savingKey) || !section.pageProducts.some((group) => group.items.some((item) => purchaseStatusBucket(item.status) === "pending"))} checked={section.pageProducts.some((group) => group.items.some((item) => purchaseStatusBucket(item.status) === "pending")) && section.pageProducts.filter((group) => group.items.some((item) => purchaseStatusBucket(item.status) === "pending")).every((group) => selectedProducts[group.key])} onChange={(event) => setSelectedProducts((current) => ({ ...current, ...Object.fromEntries(section.pageProducts.filter((group) => group.items.some((item) => purchaseStatusBucket(item.status) === "pending")).map((group) => [group.key, event.target.checked])) }))} /></label><span>Code</span><span>Product Name</span><span>Qty</span><span>Unit</span><span>Status</span><span /></div>{section.pageProducts.map(renderProduct)}</div>{section.products.length > 10 && <WarehousePagination page={section.page} pageCount={section.pageCount} total={section.products.length} noun="Products" onChange={(nextPage) => { setPurchasePages((current) => ({ ...current, [section.key]: nextPage })); setOpenProduct(""); }} />}</>}</section>)}</div>}
-    <div className="purchase-report-print-table"><h2>Nawaratt Purchase Report</h2><p>{purchaseFilterSummary} • {visibleProducts.length} Products</p><table><thead><tr><th>Time</th><th>Status</th><th>Code / Product</th><th>Total Qty</th><th>Related Orders / Customers</th><th>Sale Men / Route</th><th>Supplier</th></tr></thead><tbody>{visibleProducts.map((group) => <tr key={`purchase-print-${group.key}`}><td>{group.timeBucket === "before_3pm" ? "Before 3 PM" : "After 3 PM"}</td><td>{purchaseStatusLabel(purchaseGroupBucket(group.items))}</td><td>{group.productCode || "—"}<br />{group.productName}</td><td>{group.quantity} {group.unit}</td><td>{group.items.map((item) => `${item.orderNo || "Customer Request"} — ${item.customerName}`).join("; ")}</td><td>{[...new Set(group.items.map((item) => `${item.salesperson || item.requestedBy}${item.route ? ` / ${item.route}` : ""}`))].join("; ")}</td><td>{[...new Set(group.items.map((item) => item.supplierName).filter(Boolean))].join(", ") || "—"}</td></tr>)}</tbody></table></div>
+    <div className="purchase-report-print-table"><h2>Syntax Studio POS Purchase Report</h2><p>{purchaseFilterSummary} • {visibleProducts.length} Products</p><table><thead><tr><th>Time</th><th>Status</th><th>Code / Product</th><th>Total Qty</th><th>Related Orders / Customers</th><th>Sale Men / Route</th><th>Supplier</th></tr></thead><tbody>{visibleProducts.map((group) => <tr key={`purchase-print-${group.key}`}><td>{group.timeBucket === "before_3pm" ? "Before 3 PM" : "After 3 PM"}</td><td>{purchaseStatusLabel(purchaseGroupBucket(group.items))}</td><td>{group.productCode || "—"}<br />{group.productName}</td><td>{group.quantity} {group.unit}</td><td>{group.items.map((item) => `${item.orderNo || "Customer Request"} — ${item.customerName}`).join("; ")}</td><td>{[...new Set(group.items.map((item) => `${item.salesperson || item.requestedBy}${item.route ? ` / ${item.route}` : ""}`))].join("; ")}</td><td>{[...new Set(group.items.map((item) => item.supplierName).filter(Boolean))].join(", ") || "—"}</td></tr>)}</tbody></table></div>
   </div>;
 }
 
@@ -3324,7 +3324,7 @@ function AddOrderModal({ customers, products, orders, date, prefill, onClose, on
   }
 
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="sheet sale-order-v2-sheet" onMouseDown={(event) => event.stopPropagation()}>
-    <div className="sheet-handle" /><div className="sheet-title"><div><p className="eyebrow">NAWARATT WORKFLOW V2</p><h2>Sale Order • Excel Upload</h2><small>Customer ရွေးပြီး Excel တင်ပါ — အခြား Customer အချက်အလက်များ Auto ဖြည့်ပါမည်</small></div><button onClick={onClose}><X /></button></div>
+    <div className="sheet-handle" /><div className="sheet-title"><div><p className="eyebrow">SS POS WORKFLOW V2</p><h2>Sale Order • Excel Upload</h2><small>Customer ရွေးပြီး Excel တင်ပါ — အခြား Customer အချက်အလက်များ Auto ဖြည့်ပါမည်</small></div><button onClick={onClose}><X /></button></div>
     <form onSubmit={submit} className="order-form sale-order-v2-form">
       <label className="customer-picker"><span>1. Customer ရွေးရန်</span><div className={form.customerName ? "customer-search selected" : "customer-search"}><Search size={17} /><input autoFocus required placeholder="Customer Name သို့မဟုတ် Township ရှာရန်" value={customerSearch} onFocus={() => setCustomerOpen(true)} onChange={(e) => { setCustomerSearch(e.target.value); setForm({ ...form, customerName: "", township: "", orderRelation: "separate", originalOrderId: "" }); setCustomerOpen(true); }} />{form.customerName && <CheckCircle2 size={17} className="selected-check" />}</div>{customerOpen && <div className="customer-options">{customerMatches.length === 0 ? <p>Customer မတွေ့ပါ</p> : customerMatches.map((customer) => <button type="button" key={`${customer.name}-${customer.township}`} onClick={() => { setForm({ ...form, customerName: customer.name, township: customer.township, route: customer.route || ROUTES[0], salesperson: customer.salesperson || SALE_PEOPLE[0], orderRelation: "separate", originalOrderId: "" }); setCustomerSearch(customer.name); setCustomerOpen(false); }}><strong>{customer.name}</strong><small>{customer.township}</small></button>)}</div>}</label>
       {selectedCustomer && <div className="v2-customer-auto"><div><span>Customer</span><strong>{selectedCustomer.name}</strong></div><div><span>Township</span><strong>{selectedCustomer.township}</strong></div><label className="editable"><span>Sale Man • ပြင်နိုင်သည်</span><select aria-label="Sale Man" required value={form.salesperson} onChange={(event) => setForm({ ...form, salesperson: event.target.value })}>{SALE_PEOPLE.map((person) => <option value={person} key={person}>{person}</option>)}</select></label><label className="editable"><span>Route • ပြင်နိုင်သည်</span><select aria-label="Route" required value={form.route} onChange={(event) => setForm({ ...form, route: event.target.value, orderRelation: "separate", originalOrderId: "" })}>{ROUTES.map((route) => <option value={route} key={route}>{route}</option>)}</select></label>{selectedCustomer.phone && <div><span>Phone</span><strong>{selectedCustomer.phone}</strong></div>}{selectedCustomer.address && <div className="wide"><span>Address</span><strong>{selectedCustomer.address}</strong></div>}<small className="v2-order-meta-help">ရွေးထားသော Sale Man နှင့် Route ကို ဒီ Order တစ်စောင်အတွက်သာ သိမ်းပါမည်။ Customer Database မပြောင်းပါ။</small></div>}
@@ -3540,7 +3540,7 @@ function WarehouseWorkflowPage({ order, allOrders, role, products, onClose, onPa
   </div> : null;
 
   return <div className="warehouse-workflow-page">
-    <header className="warehouse-workflow-header"><button onClick={onClose} aria-label="Warehouse စာရင်းသို့ ပြန်သွားရန်"><X size={20} /></button><div><p>NAWARATT WORKFLOW V2</p><h1>Warehouse Product Processing</h1></div><span>{order.orderNo}</span></header>
+    <header className="warehouse-workflow-header"><button onClick={onClose} aria-label="Warehouse စာရင်းသို့ ပြန်သွားရန်"><X size={20} /></button><div><p>SS POS WORKFLOW V2</p><h1>Warehouse Product Processing</h1></div><span>{order.orderNo}</span></header>
     <main className="warehouse-workflow-main">
       <nav className="warehouse-stepper"><div className={stage === "pickup" ? "active" : "done"}><b>1</b><span>Pickup</span><small>Confirm → Next</small></div><i /><div className={stage === "checking" ? "active" : stage === "completed" ? "done" : ""}><b>2</b><span>Checking</span><small>Check → Completed</small></div></nav>
       <section className="warehouse-customer-info"><div><small>Customer</small><strong>{order.customerName}</strong><span>{order.township || "Township မရှိ"}</span></div><div><small>Route</small><strong>{order.route}</strong></div><div><small>Sale Man</small><strong>{assignedSalePeople(order)}</strong></div><div><small>Order</small><strong>{order.orderNo}</strong><span>{order.orderDate}</span></div></section>

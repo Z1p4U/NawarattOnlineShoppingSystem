@@ -97,7 +97,7 @@ export default function ProductCustomerCountReport({ isAdmin, notify }: { isAdmi
     ]);
     sheet["!cols"] = [{ wch: 18 }, { wch: 36 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 24 }];
     XLSX.utils.book_append_sheet(workbook, sheet, "Customer Count 6M");
-    XLSX.writeFile(workbook, `Nawaratt_Product_Customer_Count_6M_${run?.asOfDate || "report"}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Product_Customer_Count_6M_${run?.asOfDate || "report"}.xlsx`);
     notify(`Customer Count (6M) Excel — ${filtered.length} Products ထုတ်ပြီးပါပြီ`);
   }
 

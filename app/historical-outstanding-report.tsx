@@ -99,7 +99,7 @@ export default function HistoricalOutstandingReport({ role, notify }: { role: Ap
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), view === "single" ? "Single Date" : view === "comparison" ? "Comparison" : "Customer Ledger");
     if (view === "ledger") XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Date", "Type", "Reference", "Amount", "Detail"], ...ledgerTransactions.map((item) => [item.date, item.type, item.reference, item.amount, item.detail])]), "Transactions");
-    XLSX.writeFile(workbook, `Nawaratt_Historical_Outstanding_${view}_${view === "single" ? singleDate : `${startDate}_${endDate}`}.xlsx`);
+    XLSX.writeFile(workbook, `SS_POS_Historical_Outstanding_${view}_${view === "single" ? singleDate : `${startDate}_${endDate}`}.xlsx`);
     notify("Historical Outstanding Excel ထုတ်ပြီးပါပြီ");
   }
 

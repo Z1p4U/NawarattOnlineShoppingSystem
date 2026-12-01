@@ -32,12 +32,12 @@ export async function POST(request: Request) {
   let body: RpcRequest;
   try { body = await request.json() as RpcRequest; } catch { return rpcError(null, -32700, "Parse error"); }
   const id = body.id;
-  if (body.method === "server/discover") return rpc(id, { name: "Nawaratt Product Intelligence", version: "1.0.0", supportedVersions: [MCP_VERSION], capabilities: { tools: {} } });
+  if (body.method === "server/discover") return rpc(id, { name: "Syntax Studio POS Product Intelligence", version: "1.0.0", supportedVersions: [MCP_VERSION], capabilities: { tools: {} } });
   if (body.method === "tools/list") return rpc(id, { tools: [syncTool, weeklyKnowledgeSyncTool, salesGrowthReconciliationTool, customerCountRefreshTool, statusTool, purchaseSyncTool, purchaseRecordTool, purchaseStatusTool, pendingSaleOrderPhotosTool, completeSaleOrderPhotoSyncTool] });
   if (body.method !== "tools/call") return rpcError(id, -32601, "Method not found", 404);
 
   const user = await requireAdmin(request);
-  if (!user) return rpcError(id, -32001, "Nawaratt Admin access required", 403);
+  if (!user) return rpcError(id, -32001, "Syntax Studio POS Admin access required", 403);
   const name = str(body.params?.name, 100);
   const args = (body.params?.arguments && typeof body.params.arguments === "object" ? body.params.arguments : {}) as Record<string, unknown>;
   try {
@@ -367,7 +367,7 @@ async function completeSaleOrderPhotoSync(args: Record<string, unknown>, user: {
 const syncTool = {
   name: "sync_product_intelligence",
   title: "Sync Product Intelligence",
-  description: "Save one validated daily Product Knowledge snapshot derived from the approved Nawaratt Google Sheets. Never invent missing supplier or expiry values.",
+  description: "Save one validated daily Product Knowledge snapshot derived from the approved Syntax Studio POS Google Sheets. Never invent missing supplier or expiry values.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["syncDate", "tabs", "items"],
     properties: {
@@ -410,7 +410,7 @@ const statusTool = { name: "get_product_intelligence_status", title: "Get Produc
 const purchaseSyncTool = {
   name: "sync_purchase_requests",
   title: "Sync Purchase Requests",
-  description: "Save validated Sale Order shortage lines into the Nawaratt Purchase workflow. Use Google Drive file ID plus lineKey for duplicate-safe ingestion. Do not send uncertain OCR lines.",
+  description: "Save validated Sale Order shortage lines into the Syntax Studio POS Purchase workflow. Use Google Drive file ID plus lineKey for duplicate-safe ingestion. Do not send uncertain OCR lines.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["syncDate", "sourceFolder", "items"],
     properties: {
@@ -435,7 +435,7 @@ const purchaseSyncTool = {
 const purchaseRecordTool = {
   name: "confirm_purchase_records",
   title: "Confirm Purchase Records",
-  description: "Update matched Nawaratt Purchase requests from the approved Purchase 2026 sheet. Match exact Product Code first; use Product Name only when exact and unambiguous. Never match a purchase dated before the request and never override Unavailable.",
+  description: "Update matched Syntax Studio POS Purchase requests from the approved Purchase 2026 sheet. Match exact Product Code first; use Product Name only when exact and unambiguous. Never match a purchase dated before the request and never override Unavailable.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["sourceSheet", "items"],
     properties: {

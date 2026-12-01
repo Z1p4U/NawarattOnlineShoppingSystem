@@ -420,7 +420,7 @@ export default function ExaminationModule({ role, userName, notify }: { role: Ap
   return <div className="exam-home">
     <section className="exam-hero">
       <div className="exam-hero-orb one" /><div className="exam-hero-orb two" />
-      <div className="exam-hero-copy"><span className="exam-kicker"><Sparkles size={14} /> NAWARATT KNOWLEDGE CHALLENGE</span><h1>Examination Center</h1><p>Welcome, {userName}. Price, Supplier and Inventory knowledge—one continuous candidate-specific exam.</p></div>
+      <div className="exam-hero-copy"><span className="exam-kicker"><Sparkles size={14} /> SS POS KNOWLEDGE CHALLENGE</span><h1>Examination Center</h1><p>Welcome, {userName}. Price, Supplier and Inventory knowledge—one continuous candidate-specific exam.</p></div>
       <div className="exam-countdown"><Clock3 /><span>{beforeOpen ? "Official exam opens in" : officialOpen ? "Official exam closes in" : cycle?.status === "draft" ? "Admin preparation" : "Practice available"}</span><strong>{formatCountdown(countdown)}</strong><small>{cycle ? cycle.title : "No published cycle"}</small></div>
     </section>
 

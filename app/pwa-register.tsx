@@ -47,7 +47,7 @@ export default function PwaRegister() {
   if (installed) return null;
   const isWindows = platform === "windows";
   const isIos = platform === "ios";
-  const buttonLabel = isWindows ? "Windows App Install" : platform === "android" ? "Android App Install" : isIos ? "iPhone App Install" : "Nawaratt App Install";
+  const buttonLabel = isWindows ? "Windows App Install" : platform === "android" ? "Android App Install" : isIos ? "iPhone App Install" : "Install SS POS";
   return <>
     <button className="install-app-button" onClick={() => void install()} aria-label={buttonLabel}><Download size={18} /><span>{buttonLabel}</span></button>
     {showHelp && <div className="install-help-backdrop" onMouseDown={() => setShowHelp(false)}><section className="install-help" onMouseDown={(event) => event.stopPropagation()}>
@@ -58,18 +58,18 @@ export default function PwaRegister() {
         <ol>
           <li>ဒီ Link ကို <b>Microsoft Edge</b> သို့မဟုတ် <b>Google Chrome</b> ဖြင့်ဖွင့်ပါ</li>
           <li>Address Bar ညာဘက်ရှိ <b>Install App</b> icon ကိုနှိပ်ပါ</li>
-          <li>Icon မတွေ့ပါက Edge မှာ <b>… → Apps → Install Nawaratt</b> ကိုရွေးပါ</li>
+          <li>Icon မတွေ့ပါက Edge မှာ <b>… → Apps → Install Syntax Studio POS</b> ကိုရွေးပါ</li>
           <li><b>Install</b> ကိုနှိပ်ပြီး Desktop / Start Menu မှာ အသုံးပြုပါ</li>
         </ol>
-        <p>Install ပြီးလျှင် Nawaratt ကို Windows App တစ်ခုလို သီးခြား Window ဖြင့် ဖွင့်နိုင်ပါမယ်။ ဖုန်းနဲ့တူညီတဲ့ Login နဲ့ Data ကို အသုံးပြုနိုင်ပါတယ်။</p>
+        <p>Install ပြီးလျှင် Syntax Studio POS ကို Windows App တစ်ခုလို သီးခြား Window ဖြင့် ဖွင့်နိုင်ပါမယ်။ ဖုန်းနဲ့တူညီတဲ့ Login နဲ့ Data ကို အသုံးပြုနိုင်ပါတယ်။</p>
       </> : isIos ? <>
         <h2>iPhone / iPad မှာ Install လုပ်ရန်</h2>
         <ol><li>ဒီ Link ကို <b>Safari</b> ဖြင့်ဖွင့်ပါ</li><li>အောက်ဘက်ရှိ <b>Share</b> icon ကိုနှိပ်ပါ</li><li><b>Add to Home Screen</b> ကိုရွေးပါ</li><li><b>Add</b> ကိုနှိပ်ပါ</li></ol>
-        <p>Install ပြီးလျှင် ဖုန်း Home Screen မှာ Nawaratt App Icon ပေါ်လာပြီး App တစ်ခုလို ဖွင့်နိုင်ပါမယ်။</p>
+        <p>Install ပြီးလျှင် ဖုန်း Home Screen မှာ SS POS App Icon ပေါ်လာပြီး App တစ်ခုလို ဖွင့်နိုင်ပါမယ်။</p>
       </> : <>
         <h2>Android ဖုန်းမှာ Install လုပ်ရန်</h2>
         <ol><li>ဒီ Link ကို <b>Google Chrome</b> ဖြင့်ဖွင့်ပါ</li><li>ညာဘက်အပေါ်ထောင့်က <b>⋮ Menu</b> ကိုနှိပ်ပါ</li><li><b>Install app</b> သို့မဟုတ် <b>Add to Home screen</b> ကိုရွေးပါ</li><li><b>Install</b> ကိုနှိပ်ပါ</li></ol>
-        <p>Install ပြီးလျှင် ဖုန်း Home Screen မှာ Nawaratt App Icon ပေါ်လာပါမယ်။</p>
+        <p>Install ပြီးလျှင် ဖုန်း Home Screen မှာ SS POS App Icon ပေါ်လာပါမယ်။</p>
       </>}
     </section></div>}
   </>;
