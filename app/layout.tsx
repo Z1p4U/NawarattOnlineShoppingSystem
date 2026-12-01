@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "Sales, warehouse, purchasing, delivery and finance in Syntax Studio POS.",
   applicationName: "Syntax Studio POS",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/app-icon-192.png", apple: "/app-icon-192.png" },
+  icons: { icon: "/app-icon-192.png?v=2", apple: "/app-icon-192.png?v=2" },
 };
 
 export const viewport: Viewport = {

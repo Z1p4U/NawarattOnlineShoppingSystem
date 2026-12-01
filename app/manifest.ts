@@ -14,9 +14,9 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "any",
     categories: ["business", "productivity"],
     icons: [
-      { src: "/app-icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/app-icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/app-icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/app-icon-192.png?v=2", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/app-icon-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/app-icon-maskable-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

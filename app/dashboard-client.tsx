@@ -1945,7 +1945,7 @@ export default function DashboardClient({ userName, initialRole }: { userName: s
   return (
     <main className="app-shell">
       <header className="topbar">
-        <div className="brand-mark"><img src="/app-icon-192.png" alt="Syntax Studio" /></div>
+        <div className="brand-mark"><img src="/app-icon-192.png?v=2" alt="Syntax Studio" /></div>
         <div className="brand-copy"><strong title="Syntax Studio POS">SS POS</strong><span>Sale • Warehouse • Purchase • Delivery • Finance</span></div>
         <div className="role-pill"><UserRound size={15} /><span><b>{userName}</b><small>{roleLabel[role]}</small></span></div>
         <div className="notification-wrap">

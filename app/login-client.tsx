@@ -49,7 +49,7 @@ export default function LoginClient() {
   return (
     <main className="login-page">
       <section className="login-card">
-        <div className="login-logo"><img src="/app-icon-192.png" alt="Syntax Studio" /></div>
+        <div className="login-logo"><img src="/app-icon-192.png?v=2" alt="Syntax Studio" /></div>
         <p className="login-eyebrow">POINT OF SALE</p>
         <h1>Syntax Studio POS</h1>
         <p className="login-intro">Admin သတ်မှတ်ပေးထားသော Email နှင့် Password ဖြင့် ဝင်ရောက်ပါ</p>
