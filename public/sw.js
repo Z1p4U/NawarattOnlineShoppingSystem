@@ -1,4 +1,4 @@
-const CACHE = "ss-pos-v2";
+const CACHE = "ss-pos-v3";
 const ASSETS = ["/manifest.webmanifest", "/app-icon-192.png?v=2", "/app-icon-512.png?v=2", "/app-icon-maskable-512.png?v=2"];
 
 self.addEventListener("install", (event) => {
